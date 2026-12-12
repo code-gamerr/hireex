@@ -11,6 +11,7 @@ import { AppShell } from "@/components/app-shell";
 import { ProjectCredit } from "@/components/profile-help";
 import { AppleModelStatus, localAiCopy, OllamaModelFields } from "@/components/local-ai-settings";
 import { ExperienceSwitch } from "@/components/experience-switch";
+import { CompanyPack } from "@/components/company-pack";
 import { PackSubscriptionPanel } from "@/components/pack-subscription";
 import { experienceCopy } from "@/lib/experience";
 import { useExperience } from "@/lib/use-experience";
@@ -1183,7 +1184,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
     if (!settings || !sources) return;
     const { response, body } = await request("/settings", {});
     const next = response.ok ? parseSettings(body) : null;
-    if (!next) return;
+    if (!next) throw new Error("Could not refresh sources");
     acceptSettings(next);
     setSourceForm((flags) => {
       const merged = { ...flags, ...next.sources };
@@ -2107,6 +2108,8 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
             </TabsContent>
 
             <TabsContent value="sources" className="pt-4">
+              <CompanyPack locale={locale} disabled={sourcesDirty || sourcesStatus.kind === "saving"}
+                reload={reloadSourceSettings} />
               <Card>
                 <CardHeader>
                   <CardTitle>{t(locale, "settings.sourcesTitle")}</CardTitle>

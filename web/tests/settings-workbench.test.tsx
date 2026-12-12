@@ -697,6 +697,7 @@ describe("settings workbench search, deep links, validation and reset", () => {
       ),
     );
     expect(await screen.findByRole("checkbox", { name: /Greenhouse/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview file" })).toBeDisabled();
 
     await user.click(screen.getByRole("tab", { name: "Preferences" }));
     await waitFor(() =>

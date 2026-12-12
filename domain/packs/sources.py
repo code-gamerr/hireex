@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from argparse import Namespace
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -109,11 +110,18 @@ def inspect_sources(pack: Pack, selection: Selection) -> tuple[dict[str, Any], l
 
 
 async def import_sources(
-    store: SettingsStore, user: UUID, entries: list[SourceEntry]
+    store: SettingsStore,
+    user: UUID,
+    entries: list[SourceEntry],
+    *,
+    before_merge: Callable[[UserSettings], None] | None = None,
 ) -> ImportCounts:
     counts = ImportCounts()
 
     def merge(current: UserSettings) -> UserSettings:
+        # Interactive previews must still match the committed row under the user lock.
+        if before_merge is not None:
+            before_merge(current)
         document = current.model_dump()
         boards = document["source_boards"]
         flags = document["sources"]

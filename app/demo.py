@@ -115,6 +115,8 @@ _BLOCKED: frozenset[tuple[str, str]] = frozenset(
         # surface: enabling a source or the auto pipeline would trigger
         # remote collection, so the whole settings write is read-only.
         ("PUT", "/api/settings"),
+        ("POST", "/api/settings/company-pack/preview"),
+        ("POST", "/api/settings/company-pack/import"),
     }
 )
 
