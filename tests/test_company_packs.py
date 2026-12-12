@@ -166,7 +166,7 @@ async def test_full_source_rejects_entire_selection_and_requires_reactivation_co
             SCOPE,
             [
                 {"kind": "source", "adapter": "greenhouse", "slug": "old-0"},
-                {"kind": "source", "adapter": "greenhouse", "slug": "first"},
+                {"kind": "source", "adapter": "greenhouse", "slug": "Old-0"},
                 {"kind": "source", "adapter": "greenhouse", "slug": "second"},
                 {"kind": "source", "adapter": "lever", "slug": "extra"},
             ],
@@ -189,7 +189,7 @@ async def test_full_source_rejects_entire_selection_and_requires_reactivation_co
         assert rejected.json()["detail"] == {
             "reason": "capacity",
             "full": ["greenhouse"],
-            "rejected": {"greenhouse": ["first", "second"], "lever": ["extra"]},
+            "rejected": {"greenhouse": ["Old-0", "second"], "lever": ["extra"]},
         }
         assert store.settings.source_boards.lever == []
         assert store.settings.source_boards.greenhouse == retained
@@ -205,7 +205,7 @@ async def test_full_source_rejects_entire_selection_and_requires_reactivation_co
         headers["X-Hireex-Reactivate"] = "yes"
         accepted = await client.post(URL + "import", content=body, headers=headers)
         assert accepted.json() == {"added": 2, "already_present": 1, "over_limit": 0}
-        assert store.settings.source_boards.greenhouse == [*retained, "first"]
+        assert store.settings.source_boards.greenhouse == [*retained, "Old-0"]
         assert store.settings.source_boards.lever == ["extra"]
         assert store.settings.sources.greenhouse and store.writes == 1
 

@@ -1,11 +1,13 @@
 """Subscription lifecycle against disposable PostgreSQL and synthetic publishers."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.config import Settings
@@ -16,7 +18,7 @@ from app.services.actions import get_state, record_action, record_note
 from app.services.pack_downloads import PackUnavailable
 from app.services.pack_jobs import fetch_job_postings
 from app.services.pack_subscriptions import PackSubscriptions
-from app.settings_store import SettingsPatch, SettingsStore
+from app.settings_store import SettingsPatch, SettingsStore, UserSettings
 from domain.packs.format import JobEntry
 from test_discovery import _new_user
 from test_discovery import discovery_database as discovery_database
@@ -127,6 +129,100 @@ async def test_subscription_is_inactive_by_default_and_requires_manual_confirmat
     assert await service.refresh(user) is None
     assert (await store.get(user)).source_boards.greenhouse == ["synthetic-eu"]
     assert origin.requests == expected
+
+
+class BoardSettingsMemory:
+    """Run the subscription transaction callback without a database or any jobs."""
+
+    def __init__(self, user: UUID, initial: UserSettings) -> None:
+        self.user, self.settings = user, initial
+
+    async def get(self, user: UUID) -> UserSettings:
+        assert user == self.user
+        return self.settings
+
+    async def mutate(
+        self, user: UUID, change: Callable[[UserSettings], UserSettings], *, skip_unchanged: bool
+    ) -> UserSettings:
+        assert user == self.user and skip_unchanged
+        self.settings = change(self.settings)
+        return self.settings
+
+    async def mutate_in_transaction(
+        self,
+        user: UUID,
+        change: Callable[[None, UserSettings], Awaitable[UserSettings]],
+        *,
+        skip_unchanged: bool,
+    ) -> UserSettings:
+        assert user == self.user and skip_unchanged
+        self.settings = await change(None, self.settings)
+        return self.settings
+
+
+@pytest.mark.parametrize("later_refresh", [False, True], ids=["confirmation", "scheduled"])
+async def test_board_import_preserves_a_disabled_provider_and_retained_boards(
+    later_refresh: bool,
+) -> None:
+    user = uuid4()
+    key = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+    now = NOW
+    retained, added = "Fictional-X173", "fictional-x173"
+    store = BoardSettingsMemory(
+        user,
+        UserSettings.model_validate(
+            {
+                "sources": {"greenhouse": False},
+                "source_boards": {"greenhouse": [retained]},
+            }
+        ),
+    )
+
+    def snapshot(*slugs: str) -> dict[str, bytes]:
+        packs = {
+            EU_URL: pack(
+                key,
+                "eu",
+                [{"kind": "source", "adapter": "greenhouse", "slug": slug} for slug in slugs],
+            )
+        }
+        return {INDEX_URL: signed_index(key, packs), **packs}
+
+    origin = Transport(signed_index(key, {}), {})
+    origin.responses = snapshot(retained) if later_refresh else snapshot(retained, added, added)
+    service = PackSubscriptions(store, download=origin, clock=lambda: now)
+    await service.configure(user, config(interval=4))
+    now += timedelta(hours=4)
+    await service.refresh(user, scheduled=True)
+    assert origin.requests == []
+    preview = await service.refresh(user)
+    assert preview is not None and preview.pending_preview_id is not None
+    assert origin.requests == [INDEX_URL]
+    before = await store.get(user)
+    assert before.source_boards.greenhouse == [retained]
+    assert not before.sources.greenhouse
+
+    subscription = await service.refresh(
+        user,
+        confirm_publisher_key=preview.pending_publisher_key,
+        preview_id=preview.pending_preview_id,
+    )
+    assert subscription is not None and subscription.pinned_publisher_key is not None
+    if later_refresh:
+        assert (await store.get(user)).source_boards.greenhouse == [retained]
+        assert not (await store.get(user)).sources.greenhouse
+        origin.responses = snapshot(retained, added, added)
+        now += timedelta(hours=4)
+        subscription = await service.refresh(user, scheduled=True)
+        assert subscription is not None and subscription.last_success_at == now
+    assert subscription.managed_boards == {"greenhouse": [added]}
+    settings = await store.get(user)
+    assert settings.source_boards.greenhouse == [retained, added]
+    assert not settings.sources.greenhouse
+    assert subscription.managed_source_flags == []
+    await service.remove(user, keep_imported=False)
+    assert (await store.get(user)).source_boards.greenhouse == [retained]
+    assert not (await store.get(user)).sources.greenhouse
 
 
 async def test_subscription_remembers_success_after_unavailable_host_and_pauses_on_key_change(

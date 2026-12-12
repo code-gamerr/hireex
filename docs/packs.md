@@ -102,11 +102,13 @@ update remains visible. To follow a replacement key, remove the subscription,
 configure it again and confirm the new key after verifying it independently.
 
 Each verified update replaces the list of boards supplied by the subscription.
-Boards present before subscription remain in Settings. Removing a subscription
-stops updates and offers to keep its imports. If you choose to remove them,
-boards added by the subscription are removed from Settings, and adapters
-that the subscription turned on return to their previous state. Jobs collected
-only by the subscription without a status or notes are moved to your Archive.
+Boards present before subscription remain in Settings. Use the switch in
+**Sources** to enable a disabled provider. Importing boards leaves its switch
+off. Removing a subscription stops updates and offers to keep its imports.
+If you choose to remove them, boards added by the subscription are removed
+from Settings. Providers still managed by an older subscription that enabled
+them return to their previous state. Jobs collected only by the subscription
+without a status or notes are moved to your Archive.
 
 An index is a signed JSON object with `format` set to `hireex-pack-index/0`,
 the same `publisher` object as a pack, and `packs`, an array of entries. Each
