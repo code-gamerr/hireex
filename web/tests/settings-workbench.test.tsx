@@ -188,6 +188,9 @@ function installFetch(overrides: Overrides = {}) {
     if (url.endsWith("/api/sources")) {
       return overrides.sources ? overrides.sources() : jsonResponse(sourceList());
     }
+    if (url.endsWith("/api/demo/status")) {
+      return jsonResponse({}, 404);
+    }
     if (url === "/api/settings/pack-subscription" || url === "/api/settings/pack-subscription/refresh") {
       return overrides.packSubscription ? overrides.packSubscription(method) : jsonResponse(null);
     }
@@ -1377,6 +1380,105 @@ describe("settings workbench local ollama + custom providers", () => {
 
 
 describe("registry board metadata", () => {
+  it("reviews a catalog draft while its provider stays off and commits only through ordinary Save", async () => {
+    const user = userEvent.setup();
+    const { fetchMock, putBodies } = installFetch({
+      sources: () => jsonResponse(sourceList({ lever: true })),
+      settings: () => jsonResponse(userSettings({
+        sources: { greenhouse: false, lever: true, ashby: false, remoteok: false },
+        source_boards: { greenhouse: ["saved-greenhouse"], lever: ["saved-lever"], ashby: [] },
+      })),
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const sourceToggle = screen.getByRole("checkbox", { name: /Greenhouse/ });
+    const manualLever = screen.getByLabelText("Company page link");
+    await user.type(manualLever, ", manual-lever");
+    const fixture = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [
+      { name: "Fictional Juniper", provider: "greenhouse", region: "us", board: "fictional-juniper", kind: "candidate" },
+      { name: "Fictional Maple", provider: "greenhouse", region: "us", board: "fictional-maple", kind: "candidate" },
+    ] })], "local.json", { type: "application/json" });
+    await user.upload(await screen.findByLabelText("Open local catalog (.json)"), fixture);
+    const stage = async (name: RegExp) => {
+      await user.click(await screen.findByRole("checkbox", { name }));
+      await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
+    };
+    await stage(/Fictional Juniper/);
+    expect(sourceToggle).not.toBeChecked();
+    expect(putBodies).toHaveLength(0);
+    const greenhouseDraft = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-greenhouse")!;
+    expect(greenhouseDraft).toHaveValue("saved-greenhouse, fictional-juniper");
+    expect(manualLever).toHaveValue("saved-lever, manual-lever");
+    await user.type(greenhouseDraft, ", manual-greenhouse");
+    await stage(/Fictional Maple/);
+    expect(greenhouseDraft).toHaveValue("saved-greenhouse, fictional-juniper, manual-greenhouse, fictional-maple");
+    expect(putBodies).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Revert changes" }));
+    expect(putBodies).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Company page link")).toHaveValue("saved-lever");
+    await stage(/Fictional Juniper/);
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(putBodies).toEqual([{ url: "/api/settings", body: {
+      source_boards: { greenhouse: ["saved-greenhouse", "fictional-juniper"] },
+      source_board_baseline: { greenhouse: ["saved-greenhouse"] },
+    } }]));
+    expect(sourceToggle).not.toBeChecked();
+    expect(fetchMock.mock.calls.some(([url, init]) => /company-pack|\/ingest\//.test(String(url)) || init?.method === "POST")).toBe(false);
+  });
+
+  it("rebases a staged case alias without discarding manual, feed or distinct concurrent boards", async () => {
+    const user = userEvent.setup();
+    const savedFeed = "https://fixture.invalid/Original";
+    const manualFeed = "https://fixture.invalid/Manual";
+    const concurrentFeed = "https://fixture.invalid/manual";
+    const flags = { greenhouse: false, fixturefeed: true };
+    let conflict = false;
+    const latestBoards = {
+      greenhouse: ["saved", "fictional-juniper", "concurrent-board"],
+      fixturefeed: [savedFeed, concurrentFeed],
+    };
+    const { putBodies } = installFetch({
+      sources: () => jsonResponse([...sourceList(), {
+        id: "fixturefeed", label: "Fictional Feed", available: true, enabled: true, board_kind: "feed",
+      }]),
+      settings: () => jsonResponse(userSettings({ sources: flags, source_boards: conflict ? latestBoards : {
+        greenhouse: ["saved"], fixturefeed: [savedFeed],
+      } })),
+      saveSettings: (patch) => {
+        if (conflict) return jsonResponse(userSettings({ sources: flags, source_boards: patch.source_boards }));
+        conflict = true;
+        return jsonResponse({ detail: "Fictional settings conflict" }, 409);
+      },
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const file = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [{
+      name: "Fictional Juniper", provider: "greenhouse", region: "us", board: "Fictional-Juniper", kind: "candidate",
+    }] })], "fictional.json", { type: "application/json" });
+    await user.upload(await screen.findByLabelText("Open local catalog (.json)"), file);
+    await user.click(await screen.findByRole("checkbox", { name: /Fictional Juniper/ }));
+    await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
+    const greenhouse = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-greenhouse")!;
+    const feed = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-fixturefeed")!;
+    await user.type(greenhouse, ", manual-local");
+    await user.type(feed, `{Enter}${manualFeed}`);
+    expect(putBodies).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    await screen.findByText("Fictional settings conflict");
+    expect(greenhouse).toHaveValue("saved, fictional-juniper, concurrent-board, manual-local");
+    expect(feed).toHaveValue([savedFeed, concurrentFeed, manualFeed].join("\n"));
+    expect(screen.getByRole("checkbox", { name: /Greenhouse/ })).not.toBeChecked();
+    expect(putBodies).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(putBodies[1]?.body).toEqual({
+      source_boards: {
+        greenhouse: [...latestBoards.greenhouse, "manual-local"], fixturefeed: [...latestBoards.fixturefeed, manualFeed],
+      },
+      source_board_baseline: latestBoards,
+    }));
+  });
+
   it("preserves comma-bearing feed URLs across unrelated slug saves and feed edits", async () => {
     const user = userEvent.setup();
     const feeds = [

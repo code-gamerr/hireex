@@ -61,6 +61,7 @@ import {
 import { API_BASE } from "@/lib/api-base";
 import { createDemoSession, getDemoStatus, openDemoPage } from "@/lib/demo-client";
 import { demoCopyFor } from "@/lib/demo-copy";
+import { DemoLocalRegistry } from "@/components/local-registry";
 import { experienceCopy } from "@/lib/experience";
 import { SHELL_STORAGE_KEYS } from "@/lib/shell-storage";
 import { useExperience } from "@/lib/use-experience";
@@ -967,6 +968,7 @@ export function AppShell({
       <main id="main-content" className="mx-auto grid min-h-dvh max-w-lg content-center gap-4 p-5">
         <div className="shell-brand-name">{t(locale, "app.name")}</div>
         <DemoEntry locale={locale} standalone />
+        <DemoLocalRegistry locale={locale} />
       </main>
     );
   }

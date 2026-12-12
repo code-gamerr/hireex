@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import copy from "../messages/lanes/local-registry.json";
+
+async function mockWorkspace(page: Page, baseURL: string, mode: "local" | "demo" | "unknown") {
+  const origin = new URL(baseURL).origin;
+  const mutations: { method: string; path: string; body: unknown }[] = [];
+  const settings = {
+    sources: { greenhouse: false }, source_boards: { greenhouse: ["fictional-retained"] },
+    dedup_threshold: 0.97, auto_pipeline: false,
+  };
+  const get: Record<string, unknown> = {
+    "/api/settings": settings,
+    "/api/account": { id: "synthetic", role: "owner" },
+    "/api/llm/settings": { provider: "none", reasoning: "off", num_ctx: 512, api_key_configured: false },
+    "/api/sources": [{ id: "greenhouse", label: "Greenhouse", available: true, enabled: false,
+      board_kind: "slug", slug_pattern: "[A-Za-z0-9][A-Za-z0-9_-]{0,63}" }],
+    "/api/settings/pack-subscription": null,
+    "/api/onboarding/draft": { initialized: true, ready: true, needs_onboarding: false,
+      sample_data: false, sample_profile: null, draft: null, recovery: [], profile: null,
+      profile_version: null, settings: {} },
+  };
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (request.method() !== "GET") {
+      const body = request.postDataJSON();
+      mutations.push({ method: request.method(), path: url.pathname, body });
+      return url.pathname === "/api/settings" && request.method() === "PUT"
+        ? route.fulfill({ json: { ...settings, source_boards: body.source_boards } })
+        : route.abort();
+    }
+    if (url.pathname === "/api/demo/status") {
+      return mode === "demo" ? route.fulfill({ json: { available: true } })
+        : route.fulfill({ status: mode === "local" ? 404 : 503, json: {} });
+    }
+    if (mode === "demo" && ["/api/account", "/api/onboarding/draft"].includes(url.pathname)) {
+      return route.fulfill({ status: 401, json: {} });
+    }
+    return Object.hasOwn(get, url.pathname) ? route.fulfill({ json: get[url.pathname] })
+      : route.fulfill({ status: 404, json: {} });
+  });
+  return mutations;
+}
+
+test("Settings reads locally and saves only an explicit board draft", async ({ page, baseURL }) => {
+  const mutations = await mockWorkspace(page, baseURL!, "local");
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: "Sources" }).click();
+  const panel = page.getByRole("group", { name: copy.en.title });
+  const file = panel.getByLabel(copy.en.file);
+  const payload = { format: "hireex.local-registry.v1", entries: [{
+    name: "Fictional Browser Board", provider: "greenhouse", region: "us",
+    board: "fictional-browser", kind: "candidate",
+  }] };
+  const data = { name: "fixture.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(payload)) };
+  await file.setInputFiles(data);
+  const row = panel.getByRole("checkbox", { name: /Fictional Browser Board/ });
+  await expect(row).not.toBeChecked();
+  await panel.getByRole("searchbox").fill("fictional-browser");
+  await row.check();
+  await panel.getByRole("button", { name: copy.en.disconnect }).click();
+  await expect(row).toHaveCount(0);
+  expect(mutations).toEqual([]);
+  await file.setInputFiles(data);
+  await expect(row).not.toBeChecked();
+  await row.check();
+  await panel.getByRole("button", { name: "Add to settings draft (1)" }).click();
+  const provider = page.locator("#source-greenhouse");
+  await expect(provider).not.toBeChecked();
+  await expect(page.locator("#boards-greenhouse")).toHaveValue("fictional-retained, fictional-browser");
+  expect(mutations).toEqual([]);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => mutations).toEqual([{ method: "PUT", path: "/api/settings", body: {
+    source_boards: { greenhouse: ["fictional-retained", "fictional-browser"] },
+    source_board_baseline: { greenhouse: ["fictional-retained"] },
+  } }]);
+  await expect(provider).not.toBeChecked();
+});
+
+test("unknown mode admits neither catalog nor signed-pack files", async ({ page, baseURL }) => {
+  const mutations = await mockWorkspace(page, baseURL!, "unknown");
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: "Sources" }).click();
+  await expect(page.getByText(copy.en.unknown)).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  expect(mutations).toEqual([]);
+});
+
+test.describe("mobile demo", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("Hebrew demo lands on a read-only, searchable fictional catalog", async ({ page, baseURL }) => {
+    const mutations = await mockWorkspace(page, baseURL!, "demo");
+    await page.goto("/he");
+    const panel = page.getByRole("group", { name: copy.he.title });
+    await expect(panel.getByText(copy.he.demo)).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(panel.locator('input[type="file"], input[type="checkbox"], a')).toHaveCount(0);
+    await panel.getByRole("searchbox", { name: copy.he.search }).fill("maple");
+    await expect(panel.getByText("Fictional Maple")).toBeVisible();
+    await expect(panel.getByText("Fictional Juniper")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(mutations).toEqual([]);
+  });
+});
