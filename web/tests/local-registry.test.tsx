@@ -24,7 +24,7 @@ function decode(value: unknown) {
 }
 
 function draft(overrides: Partial<RegistryDraft> = {}): RegistryDraft {
-  return { boards: {}, accepts: () => true, disabled: false, stage: vi.fn(), ...overrides };
+  return { boards: {}, accepts: () => true, disabled: false, hasStagedBoards: false, stage: vi.fn(), ...overrides };
 }
 
 function status(response: () => Promise<Response> = async () => new Response(null, { status: 404 })) {
@@ -160,7 +160,7 @@ describe("local registry browser", () => {
     status();
     const user = userEvent.setup();
     const options = draft({ boards: { greenhouse: Array.from({ length: 19 }, (_, i) => `synthetic-${i}`) } });
-    render(<SettingsLocalRegistry locale="en" draft={options} signedPack={null} />);
+    const view = render(<SettingsLocalRegistry locale="en" draft={options} signedPack={null} />);
     await user.upload(await screen.findByLabelText(copy.en.file), fixture([juniper, maple, {
       ...juniper, name: "Fictional Regional", region: "eu",
     }]));
@@ -174,6 +174,8 @@ describe("local registry browser", () => {
     await user.click(second);
     await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
     expect(options.stage).toHaveBeenCalledExactlyOnceWith([juniper]);
+    expect(screen.queryByText(copy.en.staged)).not.toBeInTheDocument();
+    view.rerender(<SettingsLocalRegistry locale="en" draft={{ ...options, hasStagedBoards: true }} signedPack={null} />);
     expect(screen.getByText(copy.en.staged)).toBeVisible();
   });
 

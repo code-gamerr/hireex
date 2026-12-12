@@ -26,6 +26,7 @@ export type RegistryDraft = {
   boards: RegistryBoards;
   accepts: RegistryAccepts;
   disabled: boolean;
+  hasStagedBoards: boolean;
   stage: (entries: readonly RegistryEntry[]) => void;
 };
 
@@ -52,7 +53,6 @@ function RegistryBrowser({ locale, entries, draft }: {
   const deferredQuery = useDeferredValue(searchText(query));
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Map<string, RegistryEntry>());
-  const [staged, setStaged] = useState(false);
   const results = useMemo(() => deferredQuery ? entries.filter((entry) =>
     [entry.name, entry.provider, entry.board].some((value) => searchText(value).includes(deferredQuery)),
   ) : entries, [entries, deferredQuery]);
@@ -101,7 +101,6 @@ function RegistryBrowser({ locale, entries, draft }: {
                     <input type="checkbox" className="size-4 shrink-0" checked={selected.has(key)}
                       disabled={draft?.disabled} onChange={(event) => {
                         const checked = event.currentTarget.checked;
-                        setStaged(false);
                         setSelected((current) => {
                           const next = new Map(current);
                           if (checked) next.set(key, entry);
@@ -138,14 +137,13 @@ function RegistryBrowser({ locale, entries, draft }: {
                 if (draft.disabled || plan?.status !== "ready") return;
                 draft.stage([...selected.values()]);
                 setSelected(new Map());
-                setStaged(true);
               }}>{c.stage.replace("{count}", format(selected.size))}</Button>
             {selected.size > 0 && <Button type="button" variant="outline" className="min-h-11"
               onClick={() => setSelected(new Map())}>{c.clear}</Button>}
           </div>
           {plan?.status === "capacity" && <p role="alert" className="text-sm text-destructive">{c.capacity}</p>}
           {plan?.status === "unavailable" && <p role="alert" className="text-sm text-destructive">{c.unavailable}</p>}
-          {staged && <p role="status" className="text-sm">{c.staged}</p>}
+          {draft.hasStagedBoards && <p role="status" className="text-sm">{c.staged}</p>}
         </>
       )}
     </>

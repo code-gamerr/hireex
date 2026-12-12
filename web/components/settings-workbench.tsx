@@ -485,10 +485,11 @@ function toBoardForm(settings: UserSettings, sources: SourceState[] | null): Rec
 type BoardEditor = {
   drafts: Record<string, string>;
   baseline: UserSettings["source_boards"];
+  stagedBoards: Record<string, string[]>;
 };
 
 function boardEditorFor(settings: UserSettings, sources: SourceState[] | null): BoardEditor {
-  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards };
+  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards, stagedBoards: {} };
 }
 
 function registryBoardsFor(drafts: BoardEditor["drafts"], sources: SourceState[] | null) {
@@ -501,12 +502,15 @@ function rebaseBoardDrafts(
   editor: BoardEditor, next: UserSettings, sources: SourceState[] | null,
 ): BoardEditor {
   const rebased = toBoardForm(next, sources);
+  const stagedBoards: BoardEditor["stagedBoards"] = {};
   for (const [key, draft] of Object.entries(editor.drafts)) {
     const source = sources?.find((item) => item.id === key);
     const original = editor.baseline[key] ?? [];
     const edited = boardTokens(draft, source);
     if (JSON.stringify(edited) === JSON.stringify(original)) continue;
     const latest = next.source_boards[key] ?? [];
+    stagedBoards[key] = (editor.stagedBoards[key] ?? [])
+      .filter((token) => edited.includes(token) && !latest.includes(token));
     if (JSON.stringify(latest) === JSON.stringify(original)) {
       rebased[key] = draft;
       continue;
@@ -515,7 +519,7 @@ function rebaseBoardDrafts(
     const additions = edited.filter((token) => !original.includes(token) && !latest.includes(token));
     rebased[key] = [...carried, ...additions].join(source?.boardKind === "slug" ? ", " : "\n");
   }
-  return { drafts: rebased, baseline: next.source_boards };
+  return { drafts: rebased, baseline: next.source_boards, stagedBoards };
 }
 
 function toPreferencesForm(settings: UserSettings): PreferencesForm {
@@ -608,7 +612,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [sources, setSources] = useState<SourceState[] | null>(null);
   const [sourceForm, setSourceForm] = useState<Record<string, boolean>>({});
-  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {} });
+  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {}, stagedBoards: {} });
   const boardForm = boardEditor.drafts;
   const [sourcesStatus, setSourcesStatus] = useState<SectionStatus>({ kind: "idle" });
   const [ingestStatus, setIngestStatus] = useState<
@@ -1217,10 +1221,14 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       const plan = registryPlan(entries, registryBoardsFor(editor.drafts, sources), registryAccepts);
       if (plan.status !== "ready") return editor;
       const drafts = { ...editor.drafts };
+      const stagedBoards = { ...editor.stagedBoards };
       for (const [provider, additions] of Object.entries(plan.additions)) {
         drafts[provider] = [drafts[provider], ...additions].filter(Boolean).join(", ");
+        const saved = editor.baseline[provider] ?? [];
+        const pendingAdditions = additions.filter((token) => !saved.includes(token));
+        stagedBoards[provider] = [...(stagedBoards[provider] ?? []), ...pendingAdditions];
       }
-      return { ...editor, drafts };
+      return { ...editor, drafts, stagedBoards };
     });
     setSourcesStatus({ kind: "idle" });
   };
@@ -2141,6 +2149,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                 boards: registryDraftBoards,
                 accepts: registryAccepts,
                 disabled: sourcesStatus.kind === "saving",
+                hasStagedBoards: Object.values(boardEditor.stagedBoards).some((boards) => boards.length > 0),
                 stage: stageRegistryBoards,
               }} signedPack={<CompanyPack locale={locale} disabled={sourcesDirty || sourcesStatus.kind === "saving"}
                 reload={reloadSourceSettings} />} />
@@ -2223,9 +2232,15 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                   placeholder={t(locale, "settings.boardsPlaceholder")}
                                   onChange={(event) => {
                                     const value = event.target.value;
+                                    const tokens = boardTokens(value, source);
                                     setBoardEditor((editor) => ({
                                       ...editor,
                                       drafts: { ...editor.drafts, [source.id]: value },
+                                      stagedBoards: {
+                                        ...editor.stagedBoards,
+                                        [source.id]: (editor.stagedBoards[source.id] ?? [])
+                                          .filter((token) => tokens.includes(token)),
+                                      },
                                     }));
                                     setSourcesStatus({ kind: "idle" });
                                   }}

@@ -17,6 +17,7 @@ vi.mock("next/link", () => ({
 }));
 
 import SettingsWorkbench from "@/components/settings-workbench";
+import registryCopy from "@/messages/lanes/local-registry.json";
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole("combobox", { name: "Provider" }));
@@ -1421,6 +1422,8 @@ describe("registry board metadata", () => {
       source_boards: { greenhouse: expected },
       source_board_baseline: { greenhouse: retained },
     } }]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument());
+    expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument();
 
     view.unmount();
     render(<SettingsWorkbench locale="en" />);
@@ -1457,6 +1460,7 @@ describe("registry board metadata", () => {
       await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
     };
     await stage(/Fictional Juniper/);
+    expect(screen.getByText(registryCopy.en.staged)).toBeVisible();
     expect(sourceToggle).not.toBeChecked();
     expect(putBodies).toHaveLength(0);
     const greenhouseDraft = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-greenhouse")!;
@@ -1469,6 +1473,7 @@ describe("registry board metadata", () => {
     await user.click(screen.getByRole("button", { name: "Revert changes" }));
     expect(putBodies).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Company page link")).toHaveValue("saved-lever");
     await stage(/Fictional Juniper/);
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
@@ -1478,6 +1483,99 @@ describe("registry board metadata", () => {
     } }]));
     expect(sourceToggle).not.toBeChecked();
     expect(fetchMock.mock.calls.some(([url, init]) => /company-pack|\/ingest\//.test(String(url)) || init?.method === "POST")).toBe(false);
+  });
+
+  it.each([
+    { token: "fictional-saved", leverEdited: false, pending: false },
+    { token: "fictional-saved", leverEdited: true, pending: false },
+    { token: "Fictional-Saved", leverEdited: false, pending: true },
+    { token: "Fictional-Saved", leverEdited: true, pending: true },
+  ])("tracks catalog restoration of $token when Lever edit is $leverEdited", async ({ token, leverEdited, pending }) => {
+    const user = userEvent.setup();
+    const sources = { greenhouse: true, lever: true };
+    const { putBodies } = installFetch({
+      sources: () => jsonResponse(sourceList(sources)),
+      settings: () => jsonResponse(userSettings({
+        sources,
+        source_boards: { greenhouse: ["fictional-saved"], lever: ["fictional-lever"] },
+      })),
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const editors = screen.getAllByLabelText("Company page link");
+    const greenhouse = editors.find((el) => el.id === "boards-greenhouse")!;
+    const lever = editors.find((el) => el.id === "boards-lever")!;
+    const save = () => screen.queryByRole("button", { name: /^Save$/ });
+    const revert = () => screen.queryByRole("button", { name: "Revert changes" });
+    const hint = () => screen.queryByText(registryCopy.en.staged);
+    expect(greenhouse).toHaveValue("fictional-saved");
+    expect(save()).not.toBeInTheDocument();
+    if (leverEdited) await user.type(lever, ", fictional-manual");
+    await user.clear(greenhouse);
+    expect(save()).toBeVisible();
+
+    const file = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [{
+      name: "Fictional Restore", provider: "greenhouse", region: "us", board: token, kind: "candidate",
+    }] })], "fictional.json", { type: "application/json" });
+    await user.upload(await screen.findByLabelText(registryCopy.en.file), file);
+    await user.click(await screen.findByRole("checkbox", { name: /Fictional Restore/ }));
+    await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
+
+    expect(greenhouse).toHaveValue(token);
+    expect(lever).toHaveValue(leverEdited ? "fictional-lever, fictional-manual" : "fictional-lever");
+    expect(screen.getByRole("checkbox", { name: /Greenhouse/ })).toBeChecked();
+    expect(screen.getByRole("searchbox", { name: registryCopy.en.search })).toBeVisible();
+    expect(putBodies).toHaveLength(0);
+    expect(Boolean(save())).toBe(pending || leverEdited);
+    expect(Boolean(revert())).toBe(pending || leverEdited);
+
+    const mountedHint = hint();
+    if (leverEdited && !pending) {
+      await user.click(save()!);
+      await waitFor(() => expect(putBodies).toEqual([{ url: "/api/settings", body: {
+        source_boards: { lever: ["fictional-lever", "fictional-manual"] },
+        source_board_baseline: { lever: ["fictional-lever"] },
+      } }]));
+    }
+    if (pending) expect(mountedHint).toBeVisible();
+    else expect(mountedHint).toBeNull();
+  });
+
+  it("keeps the catalog hint after failed Save and clears it when the staged token is removed", async () => {
+    const user = userEvent.setup();
+    const { putBodies } = installFetch({
+      sources: () => jsonResponse(sourceList({ greenhouse: true, lever: true })),
+      settings: () => jsonResponse(userSettings({
+        sources: { greenhouse: true, lever: true },
+        source_boards: { greenhouse: ["fictional-saved"], lever: ["fictional-lever"] },
+      })),
+      saveSettings: () => jsonResponse({ detail: "Fictional failed save" }, 503),
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const file = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [{
+      name: "Fictional Pending", provider: "greenhouse", region: "us", board: "fictional-pending", kind: "candidate",
+    }] })], "fictional.json", { type: "application/json" });
+    await user.upload(await screen.findByLabelText(registryCopy.en.file), file);
+    await user.click(await screen.findByRole("checkbox", { name: /Fictional Pending/ }));
+    await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
+    const editors = screen.getAllByLabelText("Company page link");
+    const greenhouse = editors.find((el) => el.id === "boards-greenhouse")!;
+    const lever = editors.find((el) => el.id === "boards-lever")!;
+    await user.type(lever, ", fictional-manual");
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    await screen.findByText("Could not save. Check the connection and retry.");
+    expect(screen.getByText(registryCopy.en.staged)).toBeVisible();
+    expect(putBodies).toHaveLength(1);
+
+    await user.clear(greenhouse);
+    await user.type(greenhouse, "fictional-saved");
+    expect(lever).toHaveValue("fictional-lever, fictional-manual");
+    expect(screen.getByRole("button", { name: /^Save$/ })).toBeEnabled();
+    expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument();
+    await user.type(greenhouse, ", fictional-pending");
+    expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument();
+    expect(putBodies).toHaveLength(1);
   });
 
   it("rebases a distinct case variant alongside manual, feed and concurrent boards", async () => {
@@ -1520,6 +1618,7 @@ describe("registry board metadata", () => {
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
     await screen.findByText("Fictional settings conflict");
     expect(greenhouse).toHaveValue("saved, fictional-juniper, concurrent-board, Fictional-Juniper, manual-local");
+    expect(screen.getByText(registryCopy.en.staged)).toBeVisible();
     expect(feed).toHaveValue([savedFeed, concurrentFeed, manualFeed].join("\n"));
     expect(screen.getByRole("checkbox", { name: /Greenhouse/ })).not.toBeChecked();
     expect(putBodies).toHaveLength(1);
@@ -1531,6 +1630,7 @@ describe("registry board metadata", () => {
       },
       source_board_baseline: latestBoards,
     }));
+    await waitFor(() => expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument());
   });
 
   it("preserves comma-bearing feed URLs across unrelated slug saves and feed edits", async () => {
