@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import copy from "../messages/lanes/local-registry.json";
+import hebrew from "../messages/he.json";
 
-async function mockWorkspace(page: Page, baseURL: string, mode: "local" | "demo" | "unknown") {
+async function mockWorkspace(page: Page, baseURL: string, mode: "local" | "demo" | "unknown",
+    waitForDemoStatus?: Promise<void>) {
   const origin = new URL(baseURL).origin;
   const mutations: { method: string; path: string; body: unknown }[] = [];
   const settings = {
@@ -33,6 +35,7 @@ async function mockWorkspace(page: Page, baseURL: string, mode: "local" | "demo"
         : route.abort();
     }
     if (url.pathname === "/api/demo/status") {
+      await waitForDemoStatus;
       return mode === "demo" ? route.fulfill({ json: { available: true } })
         : route.fulfill({ status: mode === "local" ? 404 : 503, json: {} });
     }
@@ -80,13 +83,89 @@ test("Settings reads locally and saves only an explicit board draft", async ({ p
   await expect(provider).not.toBeChecked();
 });
 
-test("unknown mode admits neither catalog nor signed-pack files", async ({ page, baseURL }) => {
-  const mutations = await mockWorkspace(page, baseURL!, "unknown");
-  await page.goto("/settings");
-  await page.getByRole("tab", { name: "Sources" }).click();
-  await expect(page.getByText(copy.en.unknown)).toBeVisible();
-  await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  expect(mutations).toEqual([]);
+test("pending and unknown modes admit neither catalog nor signed-pack files", async ({ page, baseURL }) => {
+  let resolveStatus!: () => void;
+  const heldStatus = new Promise<void>((resolve) => { resolveStatus = resolve; });
+  const mutations = await mockWorkspace(page, baseURL!, "unknown", heldStatus);
+  try {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: "Sources" }).click();
+    await expect(page.getByText(copy.en.checking)).toBeVisible();
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    resolveStatus();
+    await expect(page.getByText(copy.en.unknown)).toBeVisible();
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    expect(mutations).toEqual([]);
+  } finally {
+    resolveStatus();
+  }
+});
+
+test.describe("Disconnect focus at 390px", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  for (const locale of ["en", "he"] as const) {
+    for (const state of ["ready", "loading"] as const) {
+      test(`${locale} ${state} returns keyboard focus to the local catalog picker`, async ({ page, baseURL }) => {
+        const mutations = await mockWorkspace(page, baseURL!, "local");
+        const chooserEvents: unknown[] = [];
+        page.on("filechooser", (event) => chooserEvents.push(event));
+        if (state === "loading") {
+          await page.addInitScript(() => {
+            const read = FileReader.prototype.readAsArrayBuffer;
+            const abort = FileReader.prototype.abort;
+            const held: FileReader[] = [];
+            let cancelled = false;
+            FileReader.prototype.readAsArrayBuffer = function (file) {
+              if (file instanceof File && file.name === "held-fixture.json") held.push(this);
+              else read.call(this, file);
+            };
+            FileReader.prototype.abort = function () {
+              if (held.includes(this)) cancelled = true;
+              return abort.call(this);
+            };
+            document.addEventListener("x166-late-load", () => {
+              const reader = held[0];
+              if (cancelled && reader) {
+                document.documentElement.dataset.x166Cancelled = "true";
+                reader.dispatchEvent(new ProgressEvent("load"));
+              }
+            });
+          });
+        }
+        await page.goto(locale === "he" ? "/he/settings" : "/settings");
+        const sources = locale === "he" ? hebrew["settings.tabSources"] : "Sources";
+        await page.getByRole("tab", { name: sources, exact: true }).click();
+        const panel = page.getByRole("group", { name: copy[locale].title });
+        const picker = panel.getByLabel(copy[locale].file);
+        await picker.setInputFiles({
+          name: state === "loading" ? "held-fixture.json" : "fixture.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(JSON.stringify({ format: "hireex.local-registry.v1", entries: [{
+            name: "Fictional Keyboard Board", provider: "greenhouse", region: "us",
+            board: "fictional-keyboard", kind: "candidate",
+          }] })),
+        });
+        await expect(panel.getByText(state === "loading" ? copy[locale].loading : "Fictional Keyboard Board", { exact: true })).toBeVisible();
+        await picker.focus();
+        await page.keyboard.press("Tab");
+        const disconnect = panel.getByRole("button", { name: copy[locale].disconnect });
+        await expect(disconnect).toBeFocused();
+        await page.keyboard.press(state === "ready" ? "Enter" : "Space");
+        await expect(disconnect).toHaveCount(0);
+        await expect(picker).toBeFocused({ timeout: 1500 });
+        if (state === "loading") {
+          await page.evaluate(() => document.dispatchEvent(new Event("x166-late-load")));
+          await expect(page.locator("html")).toHaveAttribute("data-x166-cancelled", "true");
+          await expect(panel.getByRole("alert")).toHaveCount(0);
+          await expect(picker).toBeFocused();
+        }
+        await expect(panel.getByRole("searchbox")).toHaveCount(0);
+        expect(chooserEvents).toEqual([]);
+        expect(mutations).toEqual([]);
+      });
+    }
+  }
 });
 
 test.describe("mobile demo", () => {

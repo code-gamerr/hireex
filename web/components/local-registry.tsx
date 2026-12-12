@@ -11,7 +11,6 @@ import {
   FICTIONAL_REGISTRY,
   REGISTRY_MAX_BYTES,
   REGISTRY_MAX_SEARCH_LENGTH,
-  registryBoardIdentity,
   registryKey,
   registryPlan,
   registryProvider,
@@ -83,8 +82,7 @@ function RegistryBrowser({ locale, entries, draft }: {
             const key = registryKey(entry);
             const provider = registryProvider(entry);
             const canSelect = Boolean(draft && provider && draft.accepts(entry, provider));
-            const existing = Boolean(draft && provider && (draft.boards[provider] ?? []).some(
-              (board) => registryBoardIdentity(board) === registryBoardIdentity(entry.board)));
+            const existing = Boolean(draft && provider && draft.boards[provider]?.includes(entry.board));
             const content = (
               <span className="grid min-w-0 gap-0.5">
                 <bdi className="break-all font-medium">{entry.name}</bdi>
@@ -169,6 +167,7 @@ function RegistryFile({ locale, draft }: { locale: Locale; draft: RegistryDraft 
   const c = copy[locale];
   const [file, setFile] = useState<FileState>({ kind: "idle" });
   const currentReader = useRef<FileReader | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   function stopReading() {
     const reader = currentReader.current;
@@ -219,7 +218,7 @@ function RegistryFile({ locale, draft }: { locale: Locale; draft: RegistryDraft 
       <p className="text-sm text-muted-foreground">{c.hint}</p>
       <label className="grid min-w-0 gap-1 text-sm">
         {c.file}
-        <Input type="file" accept=".json,application/json" onChange={(event) => {
+        <Input ref={picker} type="file" accept=".json,application/json" onChange={(event) => {
           const selected = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (selected) open(selected);
@@ -229,6 +228,7 @@ function RegistryFile({ locale, draft }: { locale: Locale; draft: RegistryDraft 
         <Button type="button" variant="outline" className="min-h-11" onClick={() => {
           stopReading();
           setFile({ kind: "idle" });
+          picker.current?.focus();
         }}>{c.disconnect}</Button>
       </div>}
       {file.kind === "loading" && <p role="status" className="text-sm">{c.loading}</p>}

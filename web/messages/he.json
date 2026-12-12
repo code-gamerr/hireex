@@ -575,6 +575,8 @@
   "settings.profileEdit": "פתח הגדרת פרופיל",
   "settings.profileJobs": "פתח משרות",
   "settings.boardsLabel": "קישור לדף החברה",
+  "settings.savedBoards": "לוחות שמורים",
+  "settings.savedBoardsOffHint": "כדי להשתמש בלוחות השמורים, יש להפעיל את המקור.",
   "settings.boardsPlaceholder": "חברה, חברה-il",
   "settings.boardsHint": "קישור לדף הקריירה של החברה. ריק — לדלג.",
   "settings.fetchNow": "אסוף עכשיו",

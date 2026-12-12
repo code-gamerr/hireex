@@ -569,6 +569,8 @@
   "settings.profileEdit": "Open profile setup",
   "settings.profileJobs": "Open jobs",
   "settings.boardsLabel": "Company page link",
+  "settings.savedBoards": "Saved boards",
+  "settings.savedBoardsOffHint": "Turn on this source to use its saved boards.",
   "settings.boardsPlaceholder": "acme, acme-labs",
   "settings.boardsHint": "The company's careers page link. Leave empty to skip.",
   "settings.fetchNow": "Fetch now",

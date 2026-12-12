@@ -58,7 +58,7 @@ describe("local registry format", () => {
     expect(() => decode(documentFor(Array.from({ length: 100_001 }, () => juniper)))).toThrow();
   });
 
-  it("applies exact routes, native identifiers, capacity and alias deduplication", () => {
+  it("applies exact routes, native identifiers and exact board deduplication", () => {
     const routes = { greenhouse: "us", lever: "us", smartrecruiters: "default", workable: "default", rippling: "default" };
     for (const [provider, region] of Object.entries(routes)) {
       expect(registryProvider({ ...juniper, provider, region })).toBe(provider);
@@ -70,8 +70,9 @@ describe("local registry format", () => {
     expect(registryProvider({ ...juniper, kind: "reference" })).toBeNull();
     expect(registryPlan([juniper], {}, () => false)).toEqual({ status: "unavailable" });
     const boards = { greenhouse: ["fictional-juniper", "manual"] };
-    expect(registryPlan([juniper, maple, { ...maple, board: "Fictional-Maple" }], boards, () => true)).toEqual({
-      status: "ready", additions: { greenhouse: [maple.board] },
+    const variant = { ...maple, board: "Fictional-Maple" };
+    expect(registryPlan([juniper, maple, variant, variant], boards, () => true)).toEqual({
+      status: "ready", additions: { greenhouse: [maple.board, variant.board] },
     });
     expect(boards).toEqual({ greenhouse: ["fictional-juniper", "manual"] });
   });

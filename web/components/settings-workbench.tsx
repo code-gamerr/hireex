@@ -52,7 +52,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatNumber, localePath, t, type Locale, type MessageValues } from "@/i18n";
 import { useAccount } from "@/lib/account";
 import { API_BASE } from "@/lib/api-base";
-import { MAX_BOARD_TOKENS, registryBoardIdentity, registryPlan, type RegistryAccepts, type RegistryEntry } from "@/lib/local-registry";
+import { MAX_BOARD_TOKENS, registryPlan, type RegistryAccepts, type RegistryEntry } from "@/lib/local-registry";
 import { getOnboardingStatus, type OnboardingStatus } from "@/lib/onboarding";
 
 const DEFAULT_OWN_KEY_MODEL = "deepseek/deepseek-v4.1-flash-1017";
@@ -485,11 +485,10 @@ function toBoardForm(settings: UserSettings, sources: SourceState[] | null): Rec
 type BoardEditor = {
   drafts: Record<string, string>;
   baseline: UserSettings["source_boards"];
-  registryAdditions: Record<string, string[]>;
 };
 
 function boardEditorFor(settings: UserSettings, sources: SourceState[] | null): BoardEditor {
-  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards, registryAdditions: {} };
+  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards };
 }
 
 function registryBoardsFor(drafts: BoardEditor["drafts"], sources: SourceState[] | null) {
@@ -502,34 +501,21 @@ function rebaseBoardDrafts(
   editor: BoardEditor, next: UserSettings, sources: SourceState[] | null,
 ): BoardEditor {
   const rebased = toBoardForm(next, sources);
-  const registryAdditions: BoardEditor["registryAdditions"] = {};
   for (const [key, draft] of Object.entries(editor.drafts)) {
     const source = sources?.find((item) => item.id === key);
     const original = editor.baseline[key] ?? [];
     const edited = boardTokens(draft, source);
     if (JSON.stringify(edited) === JSON.stringify(original)) continue;
     const latest = next.source_boards[key] ?? [];
-    const fromRegistry = new Set(editor.registryAdditions[key] ?? []);
     if (JSON.stringify(latest) === JSON.stringify(original)) {
       rebased[key] = draft;
-      registryAdditions[key] = edited.filter((token) => fromRegistry.has(token));
       continue;
     }
     const carried = latest.filter((token) => !original.includes(token) || edited.includes(token));
-    const added = edited.filter((token) => !original.includes(token) && !latest.includes(token));
-    const occupied = new Set([...carried, ...added.filter((token) => !fromRegistry.has(token))]
-      .map(registryBoardIdentity));
-    const additions = added.filter((token) => {
-      if (!fromRegistry.has(token)) return true;
-      const identity = registryBoardIdentity(token);
-      if (occupied.has(identity)) return false;
-      occupied.add(identity);
-      return true;
-    });
-    registryAdditions[key] = additions.filter((token) => fromRegistry.has(token));
+    const additions = edited.filter((token) => !original.includes(token) && !latest.includes(token));
     rebased[key] = [...carried, ...additions].join(source?.boardKind === "slug" ? ", " : "\n");
   }
-  return { drafts: rebased, baseline: next.source_boards, registryAdditions };
+  return { drafts: rebased, baseline: next.source_boards };
 }
 
 function toPreferencesForm(settings: UserSettings): PreferencesForm {
@@ -622,7 +608,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [sources, setSources] = useState<SourceState[] | null>(null);
   const [sourceForm, setSourceForm] = useState<Record<string, boolean>>({});
-  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {}, registryAdditions: {} });
+  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {} });
   const boardForm = boardEditor.drafts;
   const [sourcesStatus, setSourcesStatus] = useState<SectionStatus>({ kind: "idle" });
   const [ingestStatus, setIngestStatus] = useState<
@@ -1231,12 +1217,10 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       const plan = registryPlan(entries, registryBoardsFor(editor.drafts, sources), registryAccepts);
       if (plan.status !== "ready") return editor;
       const drafts = { ...editor.drafts };
-      const registryAdditions = { ...editor.registryAdditions };
       for (const [provider, additions] of Object.entries(plan.additions)) {
         drafts[provider] = [drafts[provider], ...additions].filter(Boolean).join(", ");
-        registryAdditions[provider] = [...(registryAdditions[provider] ?? []), ...additions];
       }
-      return { ...editor, drafts, registryAdditions };
+      return { ...editor, drafts };
     });
     setSourcesStatus({ kind: "idle" });
   };
@@ -2239,16 +2223,10 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                   placeholder={t(locale, "settings.boardsPlaceholder")}
                                   onChange={(event) => {
                                     const value = event.target.value;
-                                    setBoardEditor((editor) => {
-                                      const tokens = boardTokens(value, source);
-                                      const retained = (editor.registryAdditions[source.id] ?? [])
-                                        .filter((token) => tokens.includes(token));
-                                      return {
-                                        ...editor,
-                                        drafts: { ...editor.drafts, [source.id]: value },
-                                        registryAdditions: { ...editor.registryAdditions, [source.id]: retained },
-                                      };
-                                    });
+                                    setBoardEditor((editor) => ({
+                                      ...editor,
+                                      drafts: { ...editor.drafts, [source.id]: value },
+                                    }));
                                     setSourcesStatus({ kind: "idle" });
                                   }}
                                 />
@@ -2263,6 +2241,22 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                   data-testid={`boards-error-${source.id}`}
                                 >
                                   {boardIssueMessage(locale, boardIssueFor(source.id)!)}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : source.boardKind === "slug" && boardEditor.baseline[source.id]?.length ? (
+                            <div className="border-t border-border p-3">
+                              <p id={`saved-boards-${source.id}-label`} className="text-sm font-medium">
+                                {t(locale, "settings.savedBoards")}
+                              </p>
+                              <ul aria-labelledby={`saved-boards-${source.id}-label`} className="mt-1 list-disc space-y-1 ps-5 text-sm">
+                                {boardEditor.baseline[source.id].map((board) => (
+                                  <li key={board}><bdi dir="ltr" className="break-all font-mono">{board}</bdi></li>
+                                ))}
+                              </ul>
+                              {source.available ? (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  {t(locale, "settings.savedBoardsOffHint")}
                                 </p>
                               ) : null}
                             </div>

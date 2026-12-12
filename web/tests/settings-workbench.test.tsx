@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1380,6 +1380,53 @@ describe("settings workbench local ollama + custom providers", () => {
 
 
 describe("registry board metadata", () => {
+  it.each([
+    { label: "empty", retained: [] },
+    { label: "with retained boards", retained: ["fictional-retained"] },
+  ])("shows saved boards after reopening an off provider that started $label", async ({ retained }) => {
+    const user = userEvent.setup();
+    let persisted = retained;
+    const { fetchMock, putBodies } = installFetch({
+      settings: () => jsonResponse(userSettings({
+        sources: { greenhouse: false },
+        source_boards: { greenhouse: persisted },
+      })),
+      saveSettings: (patch) => {
+        persisted = (patch.source_boards as { greenhouse: string[] }).greenhouse;
+        return jsonResponse(userSettings({
+          sources: { greenhouse: false },
+          source_boards: { greenhouse: persisted },
+        }));
+      },
+    });
+    const view = render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const file = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [{
+      name: "Fictional New Board", provider: "greenhouse", region: "us", board: "fictional-new", kind: "candidate",
+    }] })], "fictional.json", { type: "application/json" });
+    await user.upload(await screen.findByLabelText("Open local catalog (.json)"), file);
+    await user.click(await screen.findByRole("checkbox", { name: /Fictional New Board/ }));
+    await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
+    expect(screen.getByLabelText("Company page link")).toHaveValue([...retained, "fictional-new"].join(", "));
+    expect(putBodies).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    const expected = [...retained, "fictional-new"];
+    await waitFor(() => expect(putBodies).toEqual([{ url: "/api/settings", body: {
+      source_boards: { greenhouse: expected },
+      source_board_baseline: { greenhouse: retained },
+    } }]));
+
+    view.unmount();
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    expect(await screen.findByRole("checkbox", { name: /Greenhouse/ })).not.toBeChecked();
+    const saved = await screen.findByRole("list", { name: "Saved boards" });
+    expect(within(saved).getAllByRole("listitem").map((item) => item.textContent)).toEqual(expected);
+    expect(screen.queryByLabelText("Company page link")).not.toBeInTheDocument();
+    expect(putBodies).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([url, init]) => /\/ingest\//.test(String(url)) || init?.method === "POST")).toBe(false);
+  });
+
   it("reviews a catalog draft while its provider stays off and commits only through ordinary Save", async () => {
     const user = userEvent.setup();
     const { fetchMock, putBodies } = installFetch({
@@ -1427,7 +1474,7 @@ describe("registry board metadata", () => {
     expect(fetchMock.mock.calls.some(([url, init]) => /company-pack|\/ingest\//.test(String(url)) || init?.method === "POST")).toBe(false);
   });
 
-  it("rebases a staged case alias without discarding manual, feed or distinct concurrent boards", async () => {
+  it("rebases a distinct case variant alongside manual, feed and concurrent boards", async () => {
     const user = userEvent.setup();
     const savedFeed = "https://fixture.invalid/Original";
     const manualFeed = "https://fixture.invalid/Manual";
@@ -1466,14 +1513,15 @@ describe("registry board metadata", () => {
     expect(putBodies).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
     await screen.findByText("Fictional settings conflict");
-    expect(greenhouse).toHaveValue("saved, fictional-juniper, concurrent-board, manual-local");
+    expect(greenhouse).toHaveValue("saved, fictional-juniper, concurrent-board, Fictional-Juniper, manual-local");
     expect(feed).toHaveValue([savedFeed, concurrentFeed, manualFeed].join("\n"));
     expect(screen.getByRole("checkbox", { name: /Greenhouse/ })).not.toBeChecked();
     expect(putBodies).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
     await waitFor(() => expect(putBodies[1]?.body).toEqual({
       source_boards: {
-        greenhouse: [...latestBoards.greenhouse, "manual-local"], fixturefeed: [...latestBoards.fixturefeed, manualFeed],
+        greenhouse: [...latestBoards.greenhouse, "Fictional-Juniper", "manual-local"],
+        fixturefeed: [...latestBoards.fixturefeed, manualFeed],
       },
       source_board_baseline: latestBoards,
     }));

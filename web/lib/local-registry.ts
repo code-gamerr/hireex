@@ -57,11 +57,8 @@ export function registryProvider(entry: RegistryEntry): RegistryProvider | null 
 }
 
 export function registryKey(entry: RegistryEntry): string {
-  return `${entry.provider}/${registryBoardIdentity(entry.board)}`;
-}
-
-export function registryBoardIdentity(board: string): string {
-  return board.toLowerCase();
+  // ATS board tokens are opaque and passed to the adapters with their original spelling.
+  return `${entry.provider}/${entry.board}`;
 }
 
 type RegistryPlan =
@@ -77,9 +74,7 @@ export function registryPlan(entries: readonly RegistryEntry[], boards: Registry
     if (!provider || !accepts(entry, provider)) return { status: "unavailable" };
     const key = registryKey(entry);
     const existing = boards[provider] ?? [];
-    if (seen.has(key) || existing.some((board) => registryBoardIdentity(board) === registryBoardIdentity(entry.board))) {
-      continue;
-    }
+    if (seen.has(key) || existing.includes(entry.board)) continue;
     seen.add(key);
     const next = additions[provider] ??= [];
     if (existing.length + next.length >= MAX_BOARD_TOKENS) return { status: "capacity" };
