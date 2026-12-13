@@ -179,6 +179,37 @@ describe("local registry browser", () => {
     expect(screen.getByText(copy.en.staged)).toBeVisible();
   });
 
+  it("clears an exact selection when the draft reaches capacity and keeps it unselected after Revert", async () => {
+    const fetch = status();
+    const user = userEvent.setup();
+    const lever = { ...juniper, name: "Fictional Lever", provider: "lever" };
+    const baseline = Array.from({ length: 19 }, (_, i) => `synthetic-${i}`);
+    const options = draft({ boards: { greenhouse: baseline } });
+    const view = render(<SettingsLocalRegistry locale="en" draft={options} signedPack={null} />);
+    await user.upload(await screen.findByLabelText(copy.en.file), fixture([juniper, lever]));
+    const panel = within(screen.getByRole("group", { name: copy.en.title }));
+    const stageButton = (count: number) => panel.getByRole("button", {
+      name: copy.en.stage.replace("{count}", String(count)),
+    });
+    await user.click(await panel.findByRole("checkbox", { name: /Fictional Juniper/ }));
+    await user.click(panel.getByRole("checkbox", { name: /Fictional Lever/ }));
+    expect(stageButton(2)).toBeEnabled();
+
+    view.rerender(<SettingsLocalRegistry locale="en" draft={{
+      ...options, boards: { greenhouse: [...baseline, juniper.board] },
+    }} signedPack={null} />);
+    expect(panel.queryByRole("checkbox", { name: /Fictional Juniper/ })).not.toBeInTheDocument();
+    expect(panel.getByText(copy.en.existing)).toBeVisible();
+    expect(panel.getByRole("checkbox", { name: /Fictional Lever/ })).toBeChecked();
+    expect(stageButton(1)).toBeEnabled();
+
+    view.rerender(<SettingsLocalRegistry locale="en" draft={options} signedPack={null} />);
+    expect(panel.getByRole("checkbox", { name: /Fictional Juniper/ })).not.toBeChecked();
+    await user.click(stageButton(1));
+    expect(options.stage).toHaveBeenCalledExactlyOnceWith([lever]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("discards a pending reader, selection and invalid replacement without uploading", async () => {
     const fetch = status();
     const user = userEvent.setup();

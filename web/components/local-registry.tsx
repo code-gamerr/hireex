@@ -53,6 +53,17 @@ function RegistryBrowser({ locale, entries, draft }: {
   const deferredQuery = useDeferredValue(searchText(query));
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Map<string, RegistryEntry>());
+  const draftBoards = draft?.boards;
+  const [previousDraftBoards, setPreviousDraftBoards] = useState(draftBoards);
+  if (draftBoards !== previousDraftBoards) {
+    setPreviousDraftBoards(draftBoards);
+    if (draftBoards) {
+      const remaining = [...selected].filter(([, entry]) =>
+        !draftBoards[entry.provider]?.includes(entry.board),
+      );
+      if (remaining.length !== selected.size) setSelected(new Map(remaining));
+    }
+  }
   const results = useMemo(() => deferredQuery ? entries.filter((entry) =>
     [entry.name, entry.provider, entry.board].some((value) => searchText(value).includes(deferredQuery)),
   ) : entries, [entries, deferredQuery]);
