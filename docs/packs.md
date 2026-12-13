@@ -31,6 +31,11 @@ preview:
 
     uv run python -m domain.packs import boards.json --confirm PUBLISHER_KEY_ID
 
+A confirmed import displays the verified key ID on standard error before it
+opens the database. The result on standard output remains JSON. A matching
+`--confirm` value can be used directly without a preview. Verify that ID with
+the publisher through a trusted channel first.
+
 Use `--user UUID` for export and confirmed import when the database contains
 more than one user. Import merges valid new boards into the selected user's
 regular source settings and enables the corresponding sources. It counts
