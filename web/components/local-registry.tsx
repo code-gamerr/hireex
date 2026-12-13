@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -175,6 +175,7 @@ type FileState = { kind: "idle" | "loading" | "invalid" } | { kind: "ready"; ent
 function RegistryFile({ locale, draft }: { locale: Locale; draft: RegistryDraft }) {
   const c = copy[locale];
   const [file, setFile] = useState<FileState>({ kind: "idle" });
+  const hintId = useId();
   const currentReader = useRef<FileReader | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -224,10 +225,10 @@ function RegistryFile({ locale, draft }: { locale: Locale; draft: RegistryDraft 
 
   return (
     <Panel locale={locale}>
-      <p className="text-sm text-muted-foreground">{c.hint}</p>
+      <p id={hintId} className="text-sm text-muted-foreground">{c.hint}</p>
       <label className="grid min-w-0 gap-1 text-sm">
         {c.file}
-        <Input ref={picker} type="file" accept=".json,application/json" onChange={(event) => {
+        <Input ref={picker} aria-describedby={hintId} type="file" accept=".json,application/json" onChange={(event) => {
           const selected = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (selected) open(selected);

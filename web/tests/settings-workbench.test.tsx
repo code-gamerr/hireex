@@ -17,6 +17,7 @@ vi.mock("next/link", () => ({
 }));
 
 import SettingsWorkbench from "@/components/settings-workbench";
+import packCopy from "@/messages/lanes/company-pack.json";
 import registryCopy from "@/messages/lanes/local-registry.json";
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -701,7 +702,7 @@ describe("settings workbench search, deep links, validation and reset", () => {
       ),
     );
     expect(await screen.findByRole("checkbox", { name: /Greenhouse/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview file" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview signed pack" })).toBeDisabled();
 
     await user.click(screen.getByRole("tab", { name: "Preferences" }));
     await waitFor(() =>
@@ -719,14 +720,14 @@ describe("settings workbench search, deep links, validation and reset", () => {
     // The toggle autosaves one PUT; board edits stay on explicit Save.
     await waitFor(() => expect(putBodies).toHaveLength(1));
 
-    const boards = screen.getByLabelText("Company page link");
-    await user.type(boards, "bad token!");
-    expect(screen.getByText(/company page link can use letters/i)).toBeInTheDocument();
+    const boards = screen.getByLabelText("Job board IDs");
+    await user.type(boards, "https://fictional.invalid/jobs");
+    expect(screen.getByText(/invalid board ID/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
     await user.clear(boards);
     await user.type(boards, "acme, acme");
-    expect(screen.getByText(/Remove duplicate company page links/)).toBeInTheDocument();
+    expect(screen.getByText(/Remove duplicate entries/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(putBodies).toHaveLength(1);
 
@@ -1238,7 +1239,7 @@ describe("settings autosave (low-risk fields only)", () => {
     await user.click(await screen.findByRole("checkbox", { name: /Greenhouse/ }));
     await waitFor(() => expect(putBodies).toHaveLength(1));
 
-    const boards = screen.getByLabelText("Company page link");
+    const boards = screen.getByLabelText("Job board IDs");
     await user.type(boards, "acme");
     await user.tab();
     expect(putBodies).toHaveLength(1);
@@ -1414,7 +1415,7 @@ describe("registry board metadata", () => {
     await user.upload(await screen.findByLabelText("Open local catalog (.json)"), file);
     await user.click(await screen.findByRole("checkbox", { name: /Fictional New Board/ }));
     await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
-    expect(screen.getByLabelText("Company page link")).toHaveValue([...retained, "fictional-new"].join(", "));
+    expect(screen.getByLabelText("Job board IDs")).toHaveValue([...retained, "fictional-new"].join(", "));
     expect(putBodies).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
     const expected = [...retained, "fictional-new"];
@@ -1430,8 +1431,8 @@ describe("registry board metadata", () => {
     await user.click(await screen.findByRole("tab", { name: "Sources" }));
     expect(await screen.findByRole("checkbox", { name: /Greenhouse/ })).not.toBeChecked();
     const saved = await screen.findByRole("list", { name: "Saved boards" });
-    expect(within(saved).getAllByRole("listitem").map((item) => item.textContent)).toEqual(expected);
-    expect(screen.queryByLabelText("Company page link")).not.toBeInTheDocument();
+    expect(within(saved).getAllByRole("listitem").map((item) => item.querySelector("bdi")?.textContent)).toEqual(expected);
+    expect(screen.queryByLabelText("Job board IDs")).not.toBeInTheDocument();
     expect(putBodies).toHaveLength(1);
     expect(fetchMock.mock.calls.some(([url, init]) => /\/ingest\//.test(String(url)) || init?.method === "POST")).toBe(false);
   });
@@ -1448,7 +1449,7 @@ describe("registry board metadata", () => {
     render(<SettingsWorkbench locale="en" />);
     await user.click(await screen.findByRole("tab", { name: "Sources" }));
     const sourceToggle = screen.getByRole("checkbox", { name: /Greenhouse/ });
-    const manualLever = screen.getByLabelText("Company page link");
+    const manualLever = screen.getByLabelText("Job board IDs");
     await user.type(manualLever, ", manual-lever");
     const fixture = new File([JSON.stringify({ format: "hireex.local-registry.v1", entries: [
       { name: "Fictional Juniper", provider: "greenhouse", region: "us", board: "fictional-juniper", kind: "candidate" },
@@ -1463,8 +1464,9 @@ describe("registry board metadata", () => {
     expect(screen.getByText(registryCopy.en.staged)).toBeVisible();
     expect(sourceToggle).not.toBeChecked();
     expect(putBodies).toHaveLength(0);
-    const greenhouseDraft = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-greenhouse")!;
+    const greenhouseDraft = screen.getAllByLabelText("Job board IDs").find((el) => el.id === "boards-greenhouse")!;
     expect(greenhouseDraft).toHaveValue("saved-greenhouse, fictional-juniper");
+    await waitFor(() => expect(greenhouseDraft).toHaveFocus());
     expect(manualLever).toHaveValue("saved-lever, manual-lever");
     await user.type(greenhouseDraft, ", manual-greenhouse");
     await stage(/Fictional Maple/);
@@ -1474,7 +1476,7 @@ describe("registry board metadata", () => {
     expect(putBodies).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
     expect(screen.queryByText(registryCopy.en.staged)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Company page link")).toHaveValue("saved-lever");
+    expect(screen.getByLabelText("Job board IDs")).toHaveValue("saved-lever");
     await stage(/Fictional Juniper/);
     await user.click(screen.getByRole("button", { name: /^Save$/ }));
     await waitFor(() => expect(putBodies).toEqual([{ url: "/api/settings", body: {
@@ -1502,7 +1504,7 @@ describe("registry board metadata", () => {
     });
     render(<SettingsWorkbench locale="en" />);
     await user.click(await screen.findByRole("tab", { name: "Sources" }));
-    const editors = screen.getAllByLabelText("Company page link");
+    const editors = screen.getAllByLabelText("Job board IDs");
     const greenhouse = editors.find((el) => el.id === "boards-greenhouse")!;
     const lever = editors.find((el) => el.id === "boards-lever")!;
     const save = () => screen.queryByRole("button", { name: /^Save$/ });
@@ -1559,7 +1561,7 @@ describe("registry board metadata", () => {
     await user.upload(await screen.findByLabelText(registryCopy.en.file), file);
     await user.click(await screen.findByRole("checkbox", { name: /Fictional Pending/ }));
     await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
-    const editors = screen.getAllByLabelText("Company page link");
+    const editors = screen.getAllByLabelText("Job board IDs");
     const greenhouse = editors.find((el) => el.id === "boards-greenhouse")!;
     const lever = editors.find((el) => el.id === "boards-lever")!;
     await user.type(lever, ", fictional-manual");
@@ -1610,8 +1612,8 @@ describe("registry board metadata", () => {
     await user.upload(await screen.findByLabelText("Open local catalog (.json)"), file);
     await user.click(await screen.findByRole("checkbox", { name: /Fictional Juniper/ }));
     await user.click(screen.getByRole("button", { name: "Add to settings draft (1)" }));
-    const greenhouse = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-greenhouse")!;
-    const feed = screen.getAllByLabelText("Company page link").find((el) => el.id === "boards-fixturefeed")!;
+    const greenhouse = screen.getAllByLabelText("Job board IDs").find((el) => el.id === "boards-greenhouse")!;
+    const feed = screen.getByLabelText("HTTPS feed URLs");
     await user.type(greenhouse, ", manual-local");
     await user.type(feed, `{Enter}${manualFeed}`);
     expect(putBodies).toHaveLength(0);
@@ -1710,5 +1712,57 @@ describe("registry board metadata", () => {
     await waitFor(() => expect(putBodies).toHaveLength(1));
     expect(putBodies[0].body.source_boards).toEqual({ newats: ["newteam"], teamfeed: ["https://feed.example.test/new.json"] });
     expect(putBodies[0].body.source_boards).not.toHaveProperty("greenhouse");
+  });
+});
+
+describe("off-source board removal", () => {
+  it.each([
+    ["en", "Sources", "Remove", "Job board IDs", "HTTPS feed URLs", "Save", "Revert changes"],
+    ["ru", "Источники", "Удалить", "Идентификаторы досок вакансий", "HTTPS-адреса лент", "Сохранить", "Отменить изменения"],
+    ["he", "מקורות", "הסרה", "מזהי לוחות משרות", "כתובות HTTPS של פידים", "שמור", "בטל שינויים"],
+  ] as const)("stages removal, reverts and saves without enabling in %s", async (locale, tab, remove, ids, feeds, save, revert) => {
+    const user = userEvent.setup();
+    const boards = ["Fixture", "fixture"];
+    const feed = "https://fixture.invalid/a,b";
+    const { fetchMock, putBodies } = installFetch({
+      sources: () => jsonResponse([...sourceList(), {
+        id: "fixturefeed", label: "Fixture Feed", available: true, enabled: false, board_kind: "feed",
+      }]),
+      settings: () => jsonResponse(userSettings({
+        sources: { greenhouse: false, fixturefeed: false },
+        source_boards: { greenhouse: boards, fixturefeed: [feed] },
+      })),
+    });
+    render(<SettingsWorkbench locale={locale} />);
+    await user.click(await screen.findByRole("tab", { name: tab }));
+    const local = registryCopy[locale];
+    const pack = packCopy[locale];
+    expect(await screen.findByText(local.hint)).toBeVisible();
+    expect(screen.getByText(pack.hint)).toBeVisible();
+    expect(screen.getByLabelText(local.file)).toHaveAccessibleDescription(local.hint);
+    expect(screen.getByLabelText(pack.file)).toHaveAccessibleDescription(pack.hint);
+    expect(screen.getByRole("button", { name: pack.review })).toHaveAccessibleDescription(pack.hint);
+    const removeBoard = () => screen.findByRole("button", { name: remove + " Fixture" });
+    const toggle = () => screen.getByRole("checkbox", { name: /Greenhouse/ });
+    await user.click(await removeBoard());
+    expect(screen.getByLabelText(ids)).toHaveValue("fixture");
+    expect(screen.getByLabelText(pack.file)).toBeDisabled();
+    expect(toggle()).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: revert }));
+    expect(document.activeElement).toHaveAttribute("role", "heading");
+    await user.tab();
+    expect(toggle()).toHaveFocus();
+    await user.click(await removeBoard());
+    await user.click(screen.getByRole("button", { name: remove + " " + feed }));
+    expect(screen.getByLabelText(feeds)).toHaveValue("");
+    expect(putBodies).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: save }));
+    await waitFor(() => expect(putBodies).toEqual([{ url: "/api/settings", body: {
+      source_boards: { greenhouse: ["fixture"], fixturefeed: [] },
+      source_board_baseline: { greenhouse: boards, fixturefeed: [feed] },
+    } }]));
+    expect(await screen.findByRole("button", { name: remove + " fixture" })).toBeVisible();
+    expect(toggle()).not.toBeChecked();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(1);
   });
 });
