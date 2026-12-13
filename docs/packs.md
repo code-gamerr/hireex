@@ -5,6 +5,30 @@ slugs and their adapters. Its scope gives the region, role family and language.
 Packs do not contain profiles, CVs, scores, notes, application status, API
 keys or the publisher's private key.
 
+## Choose company sites in Hireex
+
+On the last setup step, check **Review a company list after setup** to open
+**Settings → Sources** when you finish. Leave it unchecked to continue as
+usual. You can always open Sources later.
+
+1. Choose a signed Hireex company JSON file (up to 1 MB). **Preview file**
+   sends it to your Hireex server for verification. Use a server you trust.
+   Files containing job pointers, unsigned drafts and raw CSV files cannot be
+   imported here. A region describes the list and does not filter job results.
+2. Check the displayed public key against the key obtained independently from
+   the publisher. Select the boards you want, acknowledge the key check, and
+   choose **Add boards**. Choose **Cancel** to discard the preview.
+3. Review the saved boards and remaining slots under each provider. A source
+   holds 20 boards across files. If any selection exceeds capacity, the entire
+   import stops. Deselect boards to fit. Adding a board to a disabled provider
+   requires separate consent to resume searches on its listed saved boards.
+   Existing schedules apply. The file creates no schedule or subscription.
+   If any listed source changed, preview the file again before importing.
+4. To stop a source, switch it off in Sources. To remove a single board,
+   edit the enabled source's list and save it. Import another file the same way.
+
+## Export or import from the command line
+
 From your Hireex installation, export selected enabled boards:
 
     uv run python -m domain.packs export --region eu --role-family engineering \
@@ -78,11 +102,13 @@ update remains visible. To follow a replacement key, remove the subscription,
 configure it again and confirm the new key after verifying it independently.
 
 Each verified update replaces the list of boards supplied by the subscription.
-Boards present before subscription remain in Settings. Removing a subscription
-stops updates and offers to keep its imports. If you choose to remove them,
-boards added by the subscription are removed from Settings, and adapters
-that the subscription turned on return to their previous state. Jobs collected
-only by the subscription without a status or notes are moved to your Archive.
+Boards present before subscription remain in Settings. Use the switch in
+**Sources** to enable a disabled provider. Importing boards leaves its switch
+off. Removing a subscription stops updates and offers to keep its imports.
+If you choose to remove them, boards added by the subscription are removed
+from Settings. Providers still managed by an older subscription that enabled
+them return to their previous state. Jobs collected only by the subscription
+without a status or notes are moved to your Archive.
 
 An index is a signed JSON object with `format` set to `hireex-pack-index/0`,
 the same `publisher` object as a pack, and `packs`, an array of entries. Each

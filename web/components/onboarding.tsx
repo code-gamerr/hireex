@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import companyCopy from "@/messages/lanes/company-pack.json";
 import onboardingPathCopy from "@/messages/lanes/onboarding-path.json";
 import wave3Copy from "@/messages/lanes/wave3.json";
 import { t, localePath, type Locale, type MessageKey, type MessageValues } from "@/i18n";
@@ -666,6 +667,7 @@ export default function Onboarding({ locale }: { locale: Locale }) {
   const [apiErrors, setApiErrors] = useState<OnboardingError[]>([]);
   const [recovery, setRecovery] = useState<string[]>([]);
   const [sources, setSources] = useState<Record<SourceName, boolean>>(ALL_SOURCES_OFF);
+  const [reviewBoards, setReviewBoards] = useState(false);
   const [sourcesTouched, setSourcesTouched] = useState(false);
   const [provider, setProvider] = useState<OnboardingProvider>("none");
   const [model, setModel] = useState("");
@@ -1568,7 +1570,7 @@ export default function Onboarding({ locale }: { locale: Locale }) {
       }
       const snapshot = latest.current;
       await commitOnboarding(buildCommitBody(snapshot, true, overrideVersion));
-      router.replace(localePath(locale, "/"));
+      router.replace(localePath(locale, reviewBoards ? "/settings?tab=sources" : "/"));
     } catch (error) {
       if (error instanceof OnboardingRequestError) {
         if (error.status === 422) {
@@ -1653,6 +1655,7 @@ export default function Onboarding({ locale }: { locale: Locale }) {
         await current;
       }
       const next = await resetOnboarding();
+      setReviewBoards(false);
       const nextSources = { ...ALL_SOURCES_OFF, ...(next.settings?.sources ?? {}) };
       const nextProvider = next.settings?.onboarding.llm_provider ?? "none";
       const nextModel = next.settings?.onboarding.llm_model ?? "";
@@ -2707,6 +2710,15 @@ export default function Onboarding({ locale }: { locale: Locale }) {
                   ))}
                 </div>
               </fieldset>
+
+              <div>
+                <label className="onboarding-checkbox">
+                  <Checkbox checked={reviewBoards} onCheckedChange={(v) => setReviewBoards(v === true)}
+                    aria-describedby="company-pack-hint" />
+                  <span>{companyCopy[locale].opt}</span>
+                </label>
+                <p className="onboarding-hint" id="company-pack-hint">{companyCopy[locale].later}</p>
+              </div>
 
               <section aria-labelledby="ai-heading" data-testid="onboarding-step-ai">
                 <h3 id="ai-heading" className="onboarding-subheading">

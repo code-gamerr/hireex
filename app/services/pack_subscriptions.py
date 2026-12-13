@@ -64,16 +64,15 @@ def _boards(
         owned = old.intersection(tokens)
         capacity = max(0, MAX_BOARD_TOKENS - len(tokens))
         additions = sorted(wanted.difference(tokens))[:capacity]
-        if additions:
-            if not flags[adapter]:
-                flags[adapter] = True
-                owned_flags.add(adapter)
-            tokens.extend(additions)
-            owned.update(additions)
+        # Publisher confirmation authorizes importing boards. Source switches
+        # stay under the user's control, including when a provider retains boards.
+        tokens.extend(additions)
+        owned.update(additions)
         source_boards[adapter] = tokens
         if owned:
             updated[adapter] = sorted(owned)
         elif adapter in owned_flags:
+            # Restore flags owned by subscriptions saved before this behavior changed.
             flags[adapter] = False
             owned_flags.remove(adapter)
     return updated, sorted(owned_flags)

@@ -44,6 +44,7 @@ from app.routes.actions import router as actions_router
 from app.routes.admin import router as admin_router
 from app.routes.agent_data import router as agent_data_router
 from app.routes.auth import router as auth_router
+from app.routes.company_packs import router as company_packs_router
 from app.routes.discovery import router as discovery_router
 from app.routes.events import router as events_router
 from app.routes.ingest import router as ingest_router
@@ -539,6 +540,7 @@ def create_app(
     app.include_router(setup_router)
     app.include_router(account_router)
     app.include_router(settings_router)
+    app.include_router(company_packs_router)
     app.include_router(llm_router)
     app.include_router(profile_router)
     app.include_router(profile_import_router)

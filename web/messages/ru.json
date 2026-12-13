@@ -581,6 +581,8 @@
   "settings.profileEdit": "Открыть настройку профиля",
   "settings.profileJobs": "Открыть вакансии",
   "settings.boardsLabel": "Ссылка на страницу компании",
+  "settings.savedBoards": "Сохранённые доски",
+  "settings.savedBoardsOffHint": "Чтобы использовать сохранённые доски, включите источник.",
   "settings.boardsPlaceholder": "компания, компания-hq",
   "settings.boardsHint": "Ссылка на карьерную страницу компании. Пусто — пропустить.",
   "settings.fetchNow": "Собрать сейчас",
