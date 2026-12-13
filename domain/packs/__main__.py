@@ -39,6 +39,10 @@ from domain.packs.sources import (
 from domain.proof_export.store import publish_local
 
 
+class _PublisherKeyDisplayError(OSError):
+    """The confirmed import could not display its verified publisher ID."""
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__)
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
@@ -103,6 +107,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             return summary
         if args.confirm != pack.publisher.key_id:
             raise PackError("Confirmation does not match the publisher key ID.")
+        stderr = sys.stderr
+        if stderr is None:
+            raise _PublisherKeyDisplayError("Standard error is unavailable.")
+        try:
+            print(f"Verified publisher key ID: {pack.publisher.key_id}", file=stderr, flush=True)
+        except (OSError, ValueError) as exc:
+            raise _PublisherKeyDisplayError("Could not display the publisher key ID.") from exc
 
     settings = load_settings(os.environ)
     store = SettingsStore(settings.data_dir or default_settings_data_dir())
@@ -133,6 +144,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         print(json.dumps(asyncio.run(run(args)), ensure_ascii=False, sort_keys=True))
+    except _PublisherKeyDisplayError:
+        if __name__ == "__main__":
+            # Avoid a second flush of the failed stream when the CLI process exits.
+            sys.stderr = None
+        return 2
     except PackError as exc:
         print(str(exc), file=sys.stderr)
         return 2

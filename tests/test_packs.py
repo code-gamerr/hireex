@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import io
 import json
 import os
 import stat
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -17,8 +19,12 @@ import pytest
 
 from app.db import close_database, configure_database, session_scope
 from app.services.discovery import source_requests
+from app.services.pack_jobs import JobImportCounts
 from app.settings_store import MAX_BOARD_TOKENS, SettingsPatch, SettingsStore, UserSettings
 from app.tables.identity import User
+from domain.packs import __main__ as pack_cli
+from domain.packs.format import PackError, Scope
+from domain.packs.sources import ImportCounts
 from domain.sources import FetchRequest
 from test_discovery import FakeClock, FakeRegistry, _new_user, _service
 from test_discovery import discovery_database as discovery_database
@@ -91,6 +97,148 @@ def signed_entries(entries: list[dict[str, str]]) -> tuple[dict[str, Any], str]:
         entries,
     )
     return pack, pack["publisher"]["key_id"]
+
+
+@pytest.fixture
+def pack_cli_display_probe(monkeypatch):
+    events = []
+    key_id = "0123456789abcdef"
+    scope = Scope(region="eu", role_family="engineering", language="en")
+
+    def read_pack(path):
+        events.append("read")
+        if path.name == "invalid.json":
+            raise PackError("Pack signature does not match the publisher key.")
+        return SimpleNamespace(publisher=SimpleNamespace(key_id=key_id), scope=scope, entries=[])
+
+    def load_settings(_environ):
+        events.append("settings")
+        return SimpleNamespace(data_dir=Path("unused-data"), database_url="unused")
+
+    async def resolve_user(_identifier):
+        events.append("user")
+        return UUID(int=0)
+
+    async def import_sources(_store, _user, _entries):
+        events.append("boards")
+        return ImportCounts(added=1)
+
+    async def import_jobs(_store, _user, _entries):
+        events.append("jobs")
+        return JobImportCounts()
+
+    async def close_database():
+        events.append("close")
+
+    def no_prompt(*_args, **_kwargs):
+        pytest.fail("The pack CLI must not prompt for additional input.")
+
+    monkeypatch.setattr(pack_cli, "read_pack", read_pack)
+    monkeypatch.setattr(pack_cli, "load_settings", load_settings)
+    monkeypatch.setattr(pack_cli, "SettingsStore", lambda _path: object())
+    monkeypatch.setattr(pack_cli, "configure_database", lambda _url: events.append("configure"))
+    monkeypatch.setattr(pack_cli, "resolve_user", resolve_user)
+    monkeypatch.setattr(pack_cli, "import_sources", import_sources)
+    monkeypatch.setattr(pack_cli, "import_jobs", import_jobs)
+    monkeypatch.setattr(pack_cli, "close_database", close_database)
+    monkeypatch.setattr("builtins.input", no_prompt)
+    return events, key_id, scope.model_dump()
+
+
+def test_pack_cli_publisher_display_precedes_import(pack_cli_display_probe, monkeypatch, capsys):
+    events, key_id, scope = pack_cli_display_probe
+
+    class Stderr(io.StringIO):
+        def flush(self):
+            events.append(("flush", self.getvalue()))
+            super().flush()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stderr", Stderr())
+        assert pack_cli.main(["import", "fixture.json", "--confirm", key_id]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "key_id": key_id,
+        "scope": scope,
+        "valid": 0,
+        "skipped": 0,
+        "selected": 0,
+        "added": 1,
+        "already_present": 0,
+        "over_limit": 0,
+        "accepted_jobs": 0,
+        "refused_jobs": 0,
+        "expired_jobs": 0,
+        "failed_jobs": 0,
+    }
+    assert events == [
+        "read",
+        ("flush", f"Verified publisher key ID: {key_id}\n"),
+        "settings",
+        "configure",
+        "user",
+        "boards",
+        "jobs",
+        "close",
+    ]
+
+
+@pytest.mark.parametrize("failure", ["missing", "write", "flush"])
+def test_pack_cli_publisher_display_failure_prevents_import(
+    failure, pack_cli_display_probe, monkeypatch, capsys
+):
+    events, key_id, _ = pack_cli_display_probe
+
+    class Stderr(io.StringIO):
+        def flush(self):
+            events.append("flush")
+            raise BrokenPipeError
+
+    stream = None if failure == "missing" else Stderr()
+    if failure == "write":
+        stream.close()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stderr", stream)
+        assert pack_cli.main(["import", "fixture.json", "--confirm", key_id]) == 2
+        assert sys.stderr is stream
+    assert capsys.readouterr() == ("", "")
+    assert events == (["read", "flush"] if failure == "flush" else ["read"])
+
+
+@pytest.mark.parametrize("command", ["inspect", "import"])
+def test_pack_cli_publisher_display_does_not_change_preview(
+    command, pack_cli_display_probe, capsys
+):
+    events, key_id, scope = pack_cli_display_probe
+    assert pack_cli.main([command, "fixture.json"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "key_id": key_id,
+        "scope": scope,
+        "valid": 0,
+        "skipped": 0,
+        "selected": 0,
+    }
+    assert events == ["read"]
+
+
+@pytest.mark.parametrize(
+    ("pack", "confirmed_id", "message"),
+    [
+        ("fixture.json", "fedcba9876543210", "Confirmation does not match the publisher key ID."),
+        ("invalid.json", "0123456789abcdef", "Pack signature does not match the publisher key."),
+    ],
+)
+def test_pack_cli_publisher_display_rejects_unverified_import(
+    pack, confirmed_id, message, pack_cli_display_probe, capsys
+):
+    events, _, _ = pack_cli_display_probe
+    assert pack_cli.main(["import", pack, "--confirm", confirmed_id]) == 2
+    assert capsys.readouterr() == ("", message + "\n")
+    assert events == ["read"]
 
 
 async def test_pack_round_trip_reaches_shipped_discovery(
