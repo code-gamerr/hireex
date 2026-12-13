@@ -571,7 +571,7 @@
   "settings.boardsLabel": "Job board IDs",
   "settings.savedBoards": "Saved boards",
   "settings.savedBoardsOffHint": "This source is off. Remove entries and save without turning it on.",
-  "settings.boardsPlaceholder": "acme, acme-labs",
+  "settings.boardsPlaceholder": "e.g. example-en-board, example-en-labs",
   "settings.boardsHint": "Separate IDs with commas. Keep the original capitalization and leave out the URL.",
   "settings.fetchNow": "Fetch now",
   "settings.fetching": "Fetching…",

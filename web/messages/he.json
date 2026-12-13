@@ -577,7 +577,7 @@
   "settings.boardsLabel": "מזהי לוחות משרות",
   "settings.savedBoards": "לוחות שמורים",
   "settings.savedBoardsOffHint": "המקור כבוי. אפשר להסיר רשומות ולשמור בלי להפעיל אותו.",
-  "settings.boardsPlaceholder": "acme, acme-labs",
+  "settings.boardsPlaceholder": "למשל example-he-board, example-he-labs",
   "settings.boardsHint": "הפרידו בין מזהים בפסיקים, ללא כתובת האתר. שמרו על אותיות גדולות וקטנות.",
   "settings.fetchNow": "אסוף עכשיו",
   "settings.fetching": "אוסף…",

@@ -34,6 +34,7 @@
     "settings.airtablePaste": "Paste Airtable CSV (no key needed) or your shared view URL (requires API access)",
     "settings.airtableImport": "Import from Airtable",
     "settings.feedLabel": "HTTPS feed URLs",
+    "settings.feedPlaceholder": "e.g. https://feed-en.example/jobs.json",
     "settings.removeBoard": "Remove",
     "settings.savedFeeds": "Saved feeds",
     "settings.feedInvalid": "Enter a complete HTTPS feed URL for each entry. Check {tokens}"
@@ -73,6 +74,7 @@
     "settings.airtablePaste": "Вставьте CSV из Airtable без ключа или свою ссылку на представление с доступом к API.",
     "settings.airtableImport": "Импорт из Airtable",
     "settings.feedLabel": "HTTPS-адреса лент",
+    "settings.feedPlaceholder": "Например, https://feed-ru.example/jobs.json",
     "settings.removeBoard": "Удалить",
     "settings.savedFeeds": "Сохранённые ленты",
     "settings.feedInvalid": "Укажите полные HTTPS-адреса лент. Проверьте {tokens}"
@@ -112,6 +114,7 @@
     "settings.airtablePaste": "הדביקו CSV מ-Airtable ללא מפתח או קישור לתצוגה שלכם עם גישה ל-API.",
     "settings.airtableImport": "ייבוא מ-Airtable",
     "settings.feedLabel": "כתובות HTTPS של פידים",
+    "settings.feedPlaceholder": "למשל https://feed-he.example/jobs.json",
     "settings.removeBoard": "הסרה",
     "settings.savedFeeds": "פידים שמורים",
     "settings.feedInvalid": "הזינו כתובות HTTPS מלאות לפידים. בדקו את {tokens}"

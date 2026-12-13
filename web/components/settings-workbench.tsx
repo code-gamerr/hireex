@@ -2232,7 +2232,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                   dir="ltr"
                                   className="mt-1"
                                   value={boardForm[source.id] ?? ""}
-                                  placeholder="https://example.com/jobs.json"
+                                  placeholder={tc(locale, "settings.feedPlaceholder")}
                                   onChange={(event) => {
                                     const value = event.target.value;
                                     setBoardEditor((editor) => ({

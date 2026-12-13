@@ -583,7 +583,7 @@
   "settings.boardsLabel": "Идентификаторы досок вакансий",
   "settings.savedBoards": "Сохранённые доски",
   "settings.savedBoardsOffHint": "Источник выключен. Можно удалить записи и сохранить изменения без включения источника.",
-  "settings.boardsPlaceholder": "acme, acme-labs",
+  "settings.boardsPlaceholder": "Например, example-ru-board, example-ru-labs",
   "settings.boardsHint": "Введите ID через запятую, без ссылок. Сохраните регистр букв.",
   "settings.fetchNow": "Собрать сейчас",
   "settings.fetching": "Собираю…",
