@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,6 +30,8 @@ export function CompanyPack({ locale, disabled, reload }: {
   reload: () => Promise<void>;
 }) {
   const c = copy[locale];
+  const hintId = useId();
+  const reviewSummary = useRef<HTMLParagraphElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -40,6 +42,10 @@ export function CompanyPack({ locale, disabled, reload }: {
   const [result, setResult] = useState<Result | null>(null);
 
   const p = review?.preview;
+  useEffect(() => {
+    if (p && !busy) reviewSummary.current?.focus();
+  }, [p, busy]);
+
   const groups = Object.entries(p?.sources ?? {}).map(([adapter, state]) => {
     const additions = selected.map((index) => p!.boards[index])
       .filter((board) => board.adapter === adapter && !state.retained.includes(board.slug))
@@ -114,10 +120,10 @@ export function CompanyPack({ locale, disabled, reload }: {
   return (
     <fieldset disabled={disabled || busy} aria-busy={busy} className="mb-4 grid min-w-0 gap-3 rounded-lg border p-4">
       <legend className="px-1 font-medium">{c.title}</legend>
-      <p className="text-sm text-muted-foreground">{c.hint}</p>
+      <p id={hintId} className="text-sm text-muted-foreground">{c.hint}</p>
       <label className="grid min-w-0 gap-1 text-sm">
         {c.file}
-        <Input type="file" accept=".json,application/json" onChange={(event) => {
+        <Input aria-describedby={hintId} type="file" accept=".json,application/json" onChange={(event) => {
           clearReview();
           setResult(null);
           setError("");
@@ -127,7 +133,7 @@ export function CompanyPack({ locale, disabled, reload }: {
       {disabled && <p role="status">{c.dirty}</p>}
       {p && (
         <>
-          <p role="status" className="break-words text-sm">
+          <p ref={reviewSummary} tabIndex={-1} role="status" className="break-words text-sm">
             <bdi>{p.scope.region} · {p.scope.role_family} · {p.scope.language}</bdi>
             {" · "}{c.skipped} {p.skipped} · {c.limit} {p.limit}
           </p>
@@ -175,7 +181,7 @@ export function CompanyPack({ locale, disabled, reload }: {
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal" disabled={!file || (!!p && !canAdd)}
-          onClick={() => void send()}>{p ? c.add + " (" + selected.length + ")" : c.review}</Button>
+          aria-describedby={p ? undefined : hintId} onClick={() => void send()}>{p ? c.add + " (" + selected.length + ")" : c.review}</Button>
         {p && <Button type="button" variant="outline" className="min-h-11" onClick={clearReview}>{c.cancel}</Button>}
       </div>
       {error && <p role="alert">{error}</p>}

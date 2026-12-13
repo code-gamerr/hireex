@@ -1,7 +1,7 @@
 {
   "en": {
-    "title": "Local source catalog",
-    "hint": "Open a local catalog to browse boards. The file stays in this tab.",
+    "title": "Unsigned local catalog",
+    "hint": "Your browser reads the file locally. Add boards to a draft, then use Save to send the edited ID lists and their previous values to your Hireex server. This leaves source switches unchanged.",
     "file": "Open local catalog (.json)",
     "disconnect": "Disconnect catalog",
     "loading": "Reading local catalog…",
@@ -14,7 +14,7 @@
     "results": "{first}–{last} of {total}",
     "previous": "Previous results",
     "next": "Next results",
-    "candidate": "Candidate",
+    "candidate": "Job board",
     "reference": "Reference",
     "employer": "Employer",
     "aggregator": "Aggregator",
@@ -27,8 +27,8 @@
     "staged": "Boards added to the draft. Review them under Sources and use Save to apply your changes."
   },
   "ru": {
-    "title": "Локальный каталог источников",
-    "hint": "Откройте локальный каталог, чтобы просмотреть доски. Файл остаётся в этой вкладке.",
+    "title": "Локальный каталог без подписи",
+    "hint": "Браузер читает файл локально. Добавьте доски в черновик. При сохранении на ваш сервер Hireex уйдут изменённые списки ID и их прежние значения. Переключатели источников останутся как были.",
     "file": "Открыть локальный каталог (.json)",
     "disconnect": "Отключить каталог",
     "loading": "Читаем локальный каталог…",
@@ -41,7 +41,7 @@
     "results": "{first}–{last} из {total}",
     "previous": "Предыдущие результаты",
     "next": "Следующие результаты",
-    "candidate": "Кандидат",
+    "candidate": "Доска вакансий",
     "reference": "Справочная запись",
     "employer": "Работодатель",
     "aggregator": "Агрегатор",
@@ -54,8 +54,8 @@
     "staged": "Доски добавлены в черновик. Проверьте их в разделе «Источники» и сохраните изменения."
   },
   "he": {
-    "title": "קטלוג מקורות מקומי",
-    "hint": "אפשר לפתוח קטלוג מקומי ולעיין בלוחות. הקובץ נשאר בכרטיסייה הזו.",
+    "title": "קטלוג מקומי ללא חתימה",
+    "hint": "הדפדפן קורא את הקובץ מקומית. הוסיפו לוחות לטיוטה. בשמירה יישלחו לשרת Hireex שלכם רשימות המזהים שעודכנו וערכיהן הקודמים. מצב המתגים לא ישתנה.",
     "file": "פתיחת קטלוג מקומי (JSON)",
     "disconnect": "ניתוק הקטלוג",
     "loading": "הקטלוג המקומי נטען…",
@@ -68,7 +68,7 @@
     "results": "{first}–{last} מתוך {total}",
     "previous": "לתוצאות הקודמות",
     "next": "לתוצאות הבאות",
-    "candidate": "מועמד לבחירה",
+    "candidate": "לוח משרות",
     "reference": "מידע לעיון",
     "employer": "מעסיק",
     "aggregator": "אגרגטור",

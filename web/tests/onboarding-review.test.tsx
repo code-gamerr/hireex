@@ -638,7 +638,7 @@ describe("company list opt-in", () => {
     const user = userEvent.setup();
     render(createElement(Onboarding, { locale: "en" }));
     await user.click(await screen.findByRole("button", { name: "Looks right, continue" }));
-    const choice = await screen.findByRole("checkbox", { name: "Review a company list after setup" });
+    const choice = await screen.findByRole("checkbox", { name: "Open Sources after setup" });
     expect(choice).not.toBeChecked();
     if (optIn) await user.click(choice);
     await user.selectOptions(screen.getByLabelText("AI provider"), "none");

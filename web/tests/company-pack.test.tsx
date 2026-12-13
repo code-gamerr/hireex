@@ -38,10 +38,18 @@ it.each(["en", "ru", "he"] as const)("previews only on request and imports only 
   const reload = vi.fn().mockResolvedValue(undefined);
   const c = copy[locale];
   render(<CompanyPack locale={locale} disabled={false} reload={reload} />);
-  await user.upload(screen.getByLabelText(c.file), example());
+  expect(screen.getByLabelText(c.file)).toHaveAccessibleDescription(c.hint);
+  expect(screen.getByRole("button", { name: c.review })).toHaveAccessibleDescription(c.hint);
+  const selectedFile = example();
+  await user.upload(screen.getByLabelText(c.file), selectedFile);
   expect(fetchMock).not.toHaveBeenCalled();
   await user.click(screen.getByText(c.review));
   expect(await screen.findByText(preview.preview.publisher)).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
+  await user.tab();
+  expect(screen.getByLabelText("greenhouse/test-one")).toHaveFocus();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][1].body).toBe(selectedFile);
   expect(screen.getByText(c.add + " (0)")).toBeDisabled();
   await user.click(screen.getByLabelText("lever/test-two"));
   const confirm = screen.getByText(c.add + " (1)");
@@ -123,4 +131,19 @@ it("names retained and rejected boards, blocks excess and confirms reactivation 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect(fetchMock.mock.calls[1][1].headers.get("X-Hireex-Reactivate")).toBe("yes");
   expect(fetchMock.mock.calls[1][1].headers.get("X-Hireex-Boards")).toBe("2");
+});
+
+it.each(["en", "ru", "he"] as const)("rejects an unsigned local catalog before transfer in %s", async (locale) => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  const c = copy[locale];
+  const body = JSON.stringify({ format: "hireex.local-registry.v1", entries: [] });
+  const file = new File([body], "local.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => body });
+  render(<CompanyPack locale={locale} disabled={false} reload={vi.fn()} />);
+  await user.upload(screen.getByLabelText(c.file), file);
+  await user.click(screen.getByText(c.review));
+  expect(await screen.findByRole("alert")).toHaveTextContent(c.failed);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
