@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -34,9 +35,16 @@ function runNode(script: string, args: string[]) {
 }
 
 function indexHtml(locale: "en" | "ru" | "he" = "en"): string {
+  const fontPreloads = [
+    "/fonts/hireex/jetbrains-mono-latin.woff2",
+    "/fonts/hireex/geist-latin.woff2",
+    "/fonts/hireex/instrument-serif-latin.woff2",
+  ].map((href) =>
+    `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin="">`,
+  ).join("");
   if (locale === "ru") {
     return [
-      '<!DOCTYPE html><html lang="ru" dir="ltr"><head><title>Hireex — поиск работы</title></head><body>',
+      `<!DOCTYPE html><html lang="ru" dir="ltr"><head><title>Hireex — поиск работы</title>${fontPreloads}</head><body>`,
       '<a href="#main-content">Перейти к содержимому</a>',
       '<nav aria-label="Основная навигация"><a href="/ru">Сегодня</a></nav>',
       "<span>Уведомления</span></body></html>",
@@ -44,7 +52,7 @@ function indexHtml(locale: "en" | "ru" | "he" = "en"): string {
   }
   if (locale === "he") {
     return [
-      '<!DOCTYPE html><html lang="he" dir="rtl"><head><title>Hireex — חיפוש עבודה</title></head><body>',
+      `<!DOCTYPE html><html lang="he" dir="rtl"><head><title>Hireex — חיפוש עבודה</title>${fontPreloads}</head><body>`,
       '<a href="#main-content">דלג לתוכן</a>',
       '<nav aria-label="ניווט ראשי"><a href="/he">היום</a></nav>',
       "<span>התראות</span></body></html>",
@@ -52,6 +60,7 @@ function indexHtml(locale: "en" | "ru" | "he" = "en"): string {
   }
   return [
     "<!DOCTYPE html><html><head><title>Hireex</title>",
+    fontPreloads,
     '<script>localStorage.getItem("hireex.theme")</script></head><body>',
     '<a href="#main-content">Skip to content</a>',
     '<nav aria-label="Primary"><a href="/">Today</a></nav>',
@@ -221,8 +230,17 @@ describe("frontend toolchain", () => {
       join(valid, "404.html"),
       '<!DOCTYPE html><html lang="en"><head><title>Hireex — Page not found</title></head><body><h1>Page not found</h1></body></html>',
     );
+    cpSync(join(webRoot, "public/fonts/hireex"), join(valid, "fonts/hireex"), { recursive: true });
     const passed = runNode(checkArtifact, [valid]);
     expect(passed.status).toBe(0);
+
+    const notice = join(valid, "fonts/hireex/Geist-OFL.txt");
+    const noticeBytes = readFileSync(notice);
+    noticeBytes[0] ^= 1;
+    writeFileSync(notice, noticeBytes);
+    const corrupt = runNode(checkArtifact, [valid]);
+    expect(corrupt.status).toBe(1);
+    expect(corrupt.stderr).toContain("fonts/hireex/Geist-OFL.txt differs from the source file");
 
     const missingEditions = makeTempDir();
     writeFileSync(join(missingEditions, "index.html"), indexHtml());

@@ -631,3 +631,22 @@ describe("stored-model CV consent", () => {
     expect(JSON.stringify(commitBodies)).not.toContain("synthetic-onboarding-key");
   });
 });
+
+describe("company list opt-in", () => {
+  it.each([false, true])("only routes to Sources when checked (%s)", async (optIn) => {
+    const { commitBodies, fetchMock } = installFetch();
+    const user = userEvent.setup();
+    render(createElement(Onboarding, { locale: "en" }));
+    await user.click(await screen.findByRole("button", { name: "Looks right, continue" }));
+    const choice = await screen.findByRole("checkbox", { name: "Open Sources after setup" });
+    expect(choice).not.toBeChecked();
+    if (optIn) await user.click(choice);
+    await user.selectOptions(screen.getByLabelText("AI provider"), "none");
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith(optIn ? "/settings?tab=sources" : "/"));
+    expect(commitBodies.at(-1)?.sources).toEqual({
+      greenhouse: false, lever: false, ashby: false, remoteok: false,
+    });
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("company-pack"))).toBe(false);
+  });
+});

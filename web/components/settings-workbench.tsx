@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Activity, BriefcaseBusiness, CircleAlert, CircleCheck, Cpu, FileUp, Layers, Pencil, RefreshCw, RotateCcw, Save, Search, SlidersHorizontal, Undo2, UserRound, Workflow, X } from "lucide-react";
 
@@ -11,6 +11,8 @@ import { AppShell } from "@/components/app-shell";
 import { ProjectCredit } from "@/components/profile-help";
 import { AppleModelStatus, localAiCopy, OllamaModelFields } from "@/components/local-ai-settings";
 import { ExperienceSwitch } from "@/components/experience-switch";
+import { CompanyPack } from "@/components/company-pack";
+import { SettingsLocalRegistry } from "@/components/local-registry";
 import { PackSubscriptionPanel } from "@/components/pack-subscription";
 import { experienceCopy } from "@/lib/experience";
 import { useExperience } from "@/lib/use-experience";
@@ -50,6 +52,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatNumber, localePath, t, type Locale, type MessageValues } from "@/i18n";
 import { useAccount } from "@/lib/account";
 import { API_BASE } from "@/lib/api-base";
+import { MAX_BOARD_TOKENS, registryPlan, type RegistryAccepts, type RegistryEntry } from "@/lib/local-registry";
 import { getOnboardingStatus, type OnboardingStatus } from "@/lib/onboarding";
 
 const DEFAULT_OWN_KEY_MODEL = "deepseek/deepseek-v4.1-flash-1017";
@@ -59,7 +62,6 @@ const MIN_THRESHOLD = 0.97;
 const DEFAULT_THRESHOLD = 0.97;
 const MAX_FOLLOWED_COMPANIES = 3;
 const MAX_FOLLOWED_KEYWORDS = 5;
-const MAX_BOARD_TOKENS = 20;
 const MAX_SCORE_LIMIT = 1000;
 const DEFAULT_SCORE_LIMIT = 20;
 const BOARD_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
@@ -137,13 +139,17 @@ function boardIssues(tokens: string[], source: SourceState): BoardIssue | null {
   return null;
 }
 
-function boardIssueMessage(locale: Locale, issue: BoardIssue): string {
+function boardLabel(locale: Locale, source: SourceState): string {
+  return source.boardKind === "feed" ? tc(locale, "settings.feedLabel") : t(locale, "settings.boardsLabel");
+}
+
+function boardIssueMessage(locale: Locale, issue: BoardIssue, source: SourceState): string {
   if (issue.kind === "tooMany") {
     return tc(locale, "settings.boardsTooMany", { max: MAX_BOARD_TOKENS });
   }
   const tokens = issue.tokens.join(", ");
   return issue.kind === "invalid"
-    ? tc(locale, "settings.boardsInvalid", { tokens })
+    ? tc(locale, source.boardKind === "feed" ? "settings.feedInvalid" : "settings.boardsInvalid", { tokens })
     : tc(locale, "settings.boardsDuplicate", { tokens });
 }
 
@@ -480,31 +486,44 @@ function toBoardForm(settings: UserSettings, sources: SourceState[] | null): Rec
   ]));
 }
 
-type BoardEditor = { drafts: Record<string, string>; baseline: UserSettings["source_boards"] };
+type BoardEditor = {
+  drafts: Record<string, string>;
+  baseline: UserSettings["source_boards"];
+  stagedBoards: Record<string, string[]>;
+};
 
 function boardEditorFor(settings: UserSettings, sources: SourceState[] | null): BoardEditor {
-  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards };
+  return { drafts: toBoardForm(settings, sources), baseline: settings.source_boards, stagedBoards: {} };
+}
+
+function registryBoardsFor(drafts: BoardEditor["drafts"], sources: SourceState[] | null) {
+  return Object.fromEntries((sources ?? []).map((source) => [
+    source.id, boardTokens(drafts[source.id] ?? "", source),
+  ]));
 }
 
 function rebaseBoardDrafts(
   editor: BoardEditor, next: UserSettings, sources: SourceState[] | null,
 ): BoardEditor {
   const rebased = toBoardForm(next, sources);
+  const stagedBoards: BoardEditor["stagedBoards"] = {};
   for (const [key, draft] of Object.entries(editor.drafts)) {
     const source = sources?.find((item) => item.id === key);
     const original = editor.baseline[key] ?? [];
     const edited = boardTokens(draft, source);
     if (JSON.stringify(edited) === JSON.stringify(original)) continue;
     const latest = next.source_boards[key] ?? [];
+    stagedBoards[key] = (editor.stagedBoards[key] ?? [])
+      .filter((token) => edited.includes(token) && !latest.includes(token));
     if (JSON.stringify(latest) === JSON.stringify(original)) {
       rebased[key] = draft;
       continue;
     }
     const carried = latest.filter((token) => !original.includes(token) || edited.includes(token));
-    const added = edited.filter((token) => !original.includes(token) && !latest.includes(token));
-    rebased[key] = [...carried, ...added].join(source?.boardKind === "slug" ? ", " : "\n");
+    const additions = edited.filter((token) => !original.includes(token) && !latest.includes(token));
+    rebased[key] = [...carried, ...additions].join(source?.boardKind === "slug" ? ", " : "\n");
   }
-  return { drafts: rebased, baseline: next.source_boards };
+  return { drafts: rebased, baseline: next.source_boards, stagedBoards };
 }
 
 function toPreferencesForm(settings: UserSettings): PreferencesForm {
@@ -597,7 +616,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [sources, setSources] = useState<SourceState[] | null>(null);
   const [sourceForm, setSourceForm] = useState<Record<string, boolean>>({});
-  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {} });
+  const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {}, stagedBoards: {} });
   const boardForm = boardEditor.drafts;
   const [sourcesStatus, setSourcesStatus] = useState<SectionStatus>({ kind: "idle" });
   const [ingestStatus, setIngestStatus] = useState<
@@ -624,6 +643,15 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
   const [automationStatus, setAutomationStatus] = useState<SectionStatus>({ kind: "idle" });
   // Optimistic-toggle snapshots for rollback: the last value before the pending
   // write. A failed write restores these and offers a one-click retry.
+  const sourcesTitle = useRef<HTMLDivElement>(null);
+  const focusBoard = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const provider = focusBoard.current;
+    if (!provider) return;
+    focusBoard.current = null;
+    const target = document.getElementById("boards-" + provider);
+    (target ?? sourcesTitle.current)?.focus();
+  }, [boardEditor]);
   const pendingSources = useRef<Record<string, boolean> | null>(null);
   const pendingAutomation = useRef<boolean | null>(null);
   const pendingScoreLimit = useRef<number | null>(null);
@@ -811,6 +839,11 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
 
   const boardsInvalid = Object.values(boardIssueByKey).some((issue) => issue !== null);
   const boardIssueFor = (id: string): BoardIssue | null => boardIssueByKey[id] ?? null;
+  const registryDraftBoards = useMemo(() => registryBoardsFor(boardForm, sources), [boardForm, sources]);
+  const registryAccepts: RegistryAccepts = (entry, provider) => {
+    const source = sources?.find((item) => item.id === provider);
+    return Boolean(source?.available && source.boardKind === "slug" && !boardIssues([entry.board], source));
+  };
 
   const tabLabel = (value: TabId): string => {
     const keys = {
@@ -916,8 +949,8 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         entries.push({
           id: `boards-${source.id}`,
           tab: "sources",
-          label: `${source.label} — ${t(locale, "settings.boardsLabel")}`,
-          keywords: "board token slug company",
+          label: `${source.label} — ${boardLabel(locale, source)}`,
+          keywords: source.boardKind === "feed" ? "feed HTTPS URL" : "board ID token slug company",
         });
       }
     }
@@ -1183,7 +1216,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
     if (!settings || !sources) return;
     const { response, body } = await request("/settings", {});
     const next = response.ok ? parseSettings(body) : null;
-    if (!next) return;
+    if (!next) throw new Error("Could not refresh sources");
     acceptSettings(next);
     setSourceForm((flags) => {
       const merged = { ...flags, ...next.sources };
@@ -1193,6 +1226,25 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       }
       return merged;
     });
+  };
+
+  const stageRegistryBoards = (entries: readonly RegistryEntry[]) => {
+    if (sourcesStatus.kind === "saving") return;
+    focusBoard.current = entries[0]?.provider ?? null;
+    setBoardEditor((editor) => {
+      const plan = registryPlan(entries, registryBoardsFor(editor.drafts, sources), registryAccepts);
+      if (plan.status !== "ready") return editor;
+      const drafts = { ...editor.drafts };
+      const stagedBoards = { ...editor.stagedBoards };
+      for (const [provider, additions] of Object.entries(plan.additions)) {
+        drafts[provider] = [drafts[provider], ...additions].filter(Boolean).join(", ");
+        const saved = editor.baseline[provider] ?? [];
+        const pendingAdditions = additions.filter((token) => !saved.includes(token));
+        stagedBoards[provider] = [...(stagedBoards[provider] ?? []), ...pendingAdditions];
+      }
+      return { ...editor, drafts, stagedBoards };
+    });
+    setSourcesStatus({ kind: "idle" });
   };
 
   const saveSources = async () => {
@@ -2107,9 +2159,19 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
             </TabsContent>
 
             <TabsContent value="sources" className="pt-4">
+              <SettingsLocalRegistry locale={locale} draft={{
+                boards: registryDraftBoards,
+                accepts: registryAccepts,
+                disabled: sourcesStatus.kind === "saving",
+                hasStagedBoards: Object.values(boardEditor.stagedBoards).some((boards) => boards.length > 0),
+                stage: stageRegistryBoards,
+              }} signedPack={<CompanyPack locale={locale} disabled={sourcesDirty || sourcesStatus.kind === "saving"}
+                reload={reloadSourceSettings} />} />
               <Card>
                 <CardHeader>
-                  <CardTitle>{t(locale, "settings.sourcesTitle")}</CardTitle>
+                  <CardTitle ref={sourcesTitle} tabIndex={-1} role="heading" aria-level={2}>
+                    {t(locale, "settings.sourcesTitle")}
+                  </CardTitle>
                   <CardDescription>{t(locale, "settings.sourcesDescription")}</CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -2156,17 +2218,21 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                               </span>
                             </span>
                           </label>
-                          {source.boardKind !== "none" && sourceForm[source.id] ? (
+                          {source.boardKind !== "none" && (sourceForm[source.id] || (
+                            JSON.stringify(registryDraftBoards[source.id] ?? []) !==
+                              JSON.stringify(boardEditor.baseline[source.id] ?? [])
+                          )) ? (
                             <div className="border-t border-border p-3">
                               <Label htmlFor={`boards-${source.id}`}>
-                                {t(locale, "settings.boardsLabel")}
+                                {boardLabel(locale, source)}
                               </Label>
                               {source.boardKind === "feed" ? (
                                 <Textarea
                                   id={`boards-${source.id}`}
+                                  dir="ltr"
                                   className="mt-1"
                                   value={boardForm[source.id] ?? ""}
-                                  placeholder="https://example.com/jobs.json"
+                                  placeholder={tc(locale, "settings.feedPlaceholder")}
                                   onChange={(event) => {
                                     const value = event.target.value;
                                     setBoardEditor((editor) => ({
@@ -2178,13 +2244,21 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                               ) : (
                                 <Input
                                   id={`boards-${source.id}`}
+                                  dir="ltr"
                                   className="mt-1"
                                   value={boardForm[source.id] ?? ""}
                                   placeholder={t(locale, "settings.boardsPlaceholder")}
                                   onChange={(event) => {
                                     const value = event.target.value;
+                                    const tokens = boardTokens(value, source);
                                     setBoardEditor((editor) => ({
-                                      ...editor, drafts: { ...editor.drafts, [source.id]: value },
+                                      ...editor,
+                                      drafts: { ...editor.drafts, [source.id]: value },
+                                      stagedBoards: {
+                                        ...editor.stagedBoards,
+                                        [source.id]: (editor.stagedBoards[source.id] ?? [])
+                                          .filter((token) => tokens.includes(token)),
+                                      },
                                     }));
                                     setSourcesStatus({ kind: "idle" });
                                   }}
@@ -2199,9 +2273,40 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                   role="alert"
                                   data-testid={`boards-error-${source.id}`}
                                 >
-                                  {boardIssueMessage(locale, boardIssueFor(source.id)!)}
+                                  {boardIssueMessage(locale, boardIssueFor(source.id)!, source)}
                                 </p>
                               ) : null}
+                            </div>
+                          ) : source.boardKind !== "none" && boardEditor.baseline[source.id]?.length ? (
+                            <div className="border-t border-border p-3">
+                              <p id={`saved-boards-${source.id}-label`} className="text-sm font-medium">
+                                {source.boardKind === "feed" ? tc(locale, "settings.savedFeeds") : t(locale, "settings.savedBoards")}
+                              </p>
+                              <ul aria-labelledby={`saved-boards-${source.id}-label`} className="mt-1 space-y-1 text-sm">
+                                {boardEditor.baseline[source.id].map((board) => (
+                                  <li key={board} className="flex items-center justify-between gap-2">
+                                    <bdi dir="ltr" className="break-all font-mono">{board}</bdi>
+                                    <Button type="button" variant="outline" className="min-h-11"
+                                      aria-label={tc(locale, "settings.removeBoard") + " " + board}
+                                      disabled={sourcesStatus.kind === "saving"}
+                                      onClick={() => {
+                                        const id = source.id;
+                                        focusBoard.current = id;
+                                        setBoardEditor((editor) => {
+                                          const remaining = editor.baseline[id].filter((token) => token !== board);
+                                          const value = remaining.join(source.boardKind === "feed" ? "\n" : ", ");
+                                          return { ...editor, drafts: { ...editor.drafts, [id]: value } };
+                                        });
+                                        setSourcesStatus({ kind: "idle" });
+                                      }}>
+                                      {tc(locale, "settings.removeBoard")}
+                                    </Button>
+                                  </li>
+                                ))}
+                              </ul>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {t(locale, "settings.savedBoardsOffHint")}
+                              </p>
                             </div>
                           ) : null}
                           {source.id === "airtable" ? (
@@ -2275,6 +2380,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                       <Button
                         variant="outline"
                         onClick={() => {
+                          sourcesTitle.current?.focus();
                           if (settings) {
                             setBoardEditor(boardEditorFor(settings, sources));
                           }
