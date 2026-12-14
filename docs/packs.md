@@ -35,9 +35,8 @@ From your Hireex installation, export selected enabled boards:
       --language en --select greenhouse:synthetic-labs --output boards.json
 
 Repeat `--select adapter:slug` or `--adapter adapter` to narrow the export.
-The output must be a new file. The first export creates a key protected by
-local file permissions under the Hireex state directory. To specify another
-owner-only directory, pass `--state PATH` before the command.
+The output must be a new file. The first export creates a
+[publisher key](#back-up-or-replace-the-publisher-key).
 
 Inspect the downloaded file or preview its import:
 
@@ -68,6 +67,26 @@ Discovery reads the imported boards under the usual source rules.
 
 See the [pack threat model](packs-threat-model.md) for publisher key verification,
 privacy and entry removal. URL subscriptions are experimental.
+
+## Back up or replace the publisher key
+
+The CLI stores the private signing key in `ed25519.key` under
+`$XDG_STATE_HOME/hireex/packs` (default `~/.local/state/hireex/packs`).
+If you pass `--state PATH` before `export`, the key is in `PATH` instead.
+Use the same directory for each export. Keep an encrypted backup of the key
+separate from published files. A database backup alone cannot restore it.
+
+When moving to another machine, restore `ed25519.key` **before exporting**.
+Use an empty state directory (`0700`) and a regular file (`0600`), both owned
+by the account that runs the CLI. Export to a new local file. Check that
+`publisher.public_key` matches the value in a trusted earlier pack before
+sharing the file.
+
+If you cannot recover the key or suspect compromise,
+[revoke it](packs-threat-model.md#publisher-keys). Point `--state` at a new
+empty directory to create a replacement on export. Sign all published packs
+and the updated index with the new key. Announce the change through a trusted
+channel so subscribers can verify the key before confirming it.
 
 ## Share individual job pointers
 
