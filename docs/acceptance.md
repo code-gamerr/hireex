@@ -1,35 +1,32 @@
 # Hireex acceptance checklist
 
-Black-box acceptance for the clean-room build. Each row maps one ID from
-`docs/superpowers/specs/2026-12-07-hireex-parity-matrix.md` to the surface that
-actually implements it in this tree: an HTTP route under `app/routes/`, a page
-under `web/app/`, the installer, or the image entrypoint.
+Each ID maps a capability to its implementation in this source tree.
+Record test results against the candidate SHA and image digests using the
+[release plan](release-plan.md). The checklist alone cannot establish a
+live integration, published artifact or deployment.
 
-This document deliberately separates four states. A row is never marked done
-because a file exists.
+Use these four states when recording results.
 
 - **Covered** — the surface exists and an automated check for that behavior is
-  present in `tests/` or `web/tests/`. Reproduce it with the commands in
-  [How to verify](#how-to-verify); do not read "covered" as "the suite passed on
-  your machine".
-- **Partial** — part of the matrix behavior is implemented, the rest is listed
-  under [Confirmed gaps](#confirmed-gaps).
-- **Not configured** — the behavior depends on an operator-provided integration
-  (mail transport, payment provider) that this repository does not ship turned
-  on. The product reports that state honestly instead of pretending success.
-- **External** — requires a separately authorized deploy and off-box checks.
-  Nothing in this repository performs it.
-
-Statuses below were taken by reading the tree on the date of this file. They are
-not runtime observations of a full suite unless a command in
-[How to verify](#how-to-verify) is quoted.
+  present in `tests/`, `web/tests/` or `web/e2e/`. See
+  [How to verify](#how-to-verify) for commands.
+- **Partial** — see [Confirmed gaps](#confirmed-gaps) for remaining work
+  or checks.
+- **Not configured** — the behavior needs an operator-provided integration,
+  such as SMTP, which is off by default.
+- **External** — requires a separately authorized deployment and checks
+  from outside the host.
 
 ## How to verify
 
-All commands run from the repository root.
+Start at the repository root. Configure [disposable test services](../tests/README.md#test-services)
+for pytest. For the separate migration check, set `HIREEX_TEST_DATABASE_URL`
+to a fresh PostgreSQL 17 test database after pytest has finished.
+Run the installer on an isolated test host
+with `HIREEX_IMAGE_DIGEST` set to the candidate digest.
 
 ```sh
-# Backend lint, types, tests (no external services needed for most tests)
+# Backend lint, types and tests
 uv sync --frozen --extra dev
 uv run ruff check app domain tests scripts
 uv run mypy app domain
@@ -42,30 +39,31 @@ from app.db import upgrade_head
 asyncio.run(upgrade_head(os.environ["HIREEX_TEST_DATABASE_URL"]))
 PY
 
-# Frontend
-cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck \
-  && pnpm test && pnpm build:static && cd ..
+# Frontend, then the separate browser suite with Playwright browsers installed
+(cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck \
+  && pnpm build:static && pnpm test)
+(cd web && pnpm test:e2e)
 
-# Image build + real boot smoke (both architectures)
+# Native amd64 example. Repeat on an ARM host with linux/arm64.
 docker build -t hireex:candidate .
 sh scripts/lite_smoke.sh hireex:candidate linux/amd64
 
 # Installer against a pinned digest
-HIREEX_IMAGE_DIGEST=sha256:<digest> sh install.sh
+HIREEX_IMAGE_DIGEST="${HIREEX_IMAGE_DIGEST:?set the candidate digest}" sh install.sh
 curl -fsS http://127.0.0.1:8080/api/healthz   # {"status":"ready","ready":true,...}
 ```
 
-CI runs the backend, migration, frontend, provenance, and image jobs in
-`.github/workflows/ci.yml` and `.github/workflows/image.yml`. The image workflow
-builds both `linux/amd64` and `linux/arm64` and smoke-tests each on a fresh
-volume; it never pushes.
+`.github/workflows/ci.yml` defines backend, migration, frontend and provenance
+jobs. Frontend CI runs the unit tests. Record the browser suite separately.
+`.github/workflows/image.yml` builds and smoke-tests `linux/amd64` and
+`linux/arm64` without pushing. Its pull request trigger has path filters.
 
 ## Product shell
 
 | ID | Implemented surface | Receipt | Status |
 |---|---|---|---|
-| SH-01 | App shell with rail, header, account and health indicators | `web/components/app-shell.tsx`, `web/components/navigation.ts`, `web/app/(localized)/[lang]/layout` | Covered |
-| SH-02 | Mobile drawer with focus trap, Escape, backdrop, scroll lock | `web/components/app-shell.tsx`, `web/tests` | Covered |
+| SH-01 | App shell with rail, header, account and health indicators | `web/components/app-shell.tsx`, `web/components/navigation.ts`, `web/app/(localized)/[lang]/layout.tsx` | Covered |
+| SH-02 | Mobile drawer with focus trap, Escape, backdrop, scroll lock | `web/components/app-shell.tsx`, `web/e2e/shell.spec.ts` | Covered |
 | SH-03 | Theme provider with light/dark/system and reset | `web/components/app-shell.tsx` (`next-themes`), `web/components/ui` | Covered |
 | SH-04 | EN/RU/HE routes and locale messages, first-byte `lang` on Hebrew pages | `web/app/(localized)/[lang]/**`, `web/messages/{en,ru,he}.json`, `web/messages/lanes/*.json`, `web/i18n.ts` | Covered |
 | SH-05 | Command palette with grouped commands | `web/components/command-palette.tsx` | Covered |
@@ -110,28 +108,28 @@ volume; it never pushes.
 
 | ID | Implemented surface | Receipt | Status |
 |---|---|---|---|
-| DIS-01 | One discovery engine for UI and MCP; one active run | `app/services/discovery.py`, `/api/discovery/runs`, `mcp/tools.py` | Covered |
+| DIS-01 | One discovery engine for UI and MCP, at most one queued, active or paused run per user | `app/services/discovery.py`, `/api/discovery/runs`, `mcp/tools.py` | Covered |
 | DIS-02 | Run states, actor and lease recovery | `domain/run_state.py`, `/api/discovery/runs/{run_id}/{pause,resume,stop}` | Covered |
 | DIS-03 | Time/network/token bounds | `app/services/discovery.py`, `web/components/discovery.tsx` | Covered |
 | DIS-04 | Attempt history, ordered events, Logs view | `/api/discovery/runs`, `/api/discovery/runs/{run_id}/events`, `web/components/discovery.tsx` | Covered |
 | DIS-05 | Event stream with polling fallback | `/api/discovery/runs/{run_id}/events/stream` (SSE), `/api/discovery/runs/{run_id}/events` | Covered |
 | DIS-06 | Schedule enable/cadence/trigger history | `/api/discovery/schedule`, `/api/discovery/schedule/triggers`, `app/services/scheduler.py` | Covered |
-| DIS-07 | Greenhouse/Lever/Ashby/RemoteOK adapters, off by default | `domain/sources/{ats,remoteok}.py`, `app/routes/setup.py` (`AVAILABLE_SOURCES`), `/api/sources` | Covered |
+| DIS-07 | [Registered adapters](ingestion.md), off by default, with availability and board type | `domain/sources/registry.py`, `app/routes/settings.py`, `/api/sources` | Covered |
 | DIS-08 | Robots/refusal semantics, per-source isolation | `domain/sources/base.py`, `app/services/discovery.py` | Covered |
-| DIS-09 | Idempotent ingest and dedup | `app/services/ingest.py`, `/api/ingest/run`, `domain/dedup.py` | Covered |
+| DIS-09 | Idempotent ingest and dedup | `app/services/ingest.py`, `/api/ingest/run`, `domain/jobs.py` | Covered |
 | DIS-10 | Companies, signals, queries, probes, hunts | `/api/agent/{companies,signals,queries,probes,hunts}` | Covered |
 | DIS-11 | Filtered CSV exports | `/api/agent/{queries,probes,signals}/export.csv`, `/api/agent/hunts/{run_id}/results/export.csv` | Covered |
-| PROC-01 | Ingest/score process controls | `/api/ingest/run`, `/api/jobs/score`, `web/components/discovery.tsx`, `web/app/(en)/ingest/page.tsx`, `score/page.tsx` | Covered |
+| PROC-01 | Ingest/score process controls | `/api/ingest/run`, `/api/jobs/score`, `web/components/stats.tsx`, `web/app/(en)/{ingest,score}/page.tsx` | Covered |
 | STAT-01 | Stats dashboards | `/api/stats`, `web/components/stats.tsx`, `web/app/(en)/stats/page.tsx` | Covered |
 
 ## Profile, models, scoring
 
 | ID | Implemented surface | Receipt | Status |
 |---|---|---|---|
-| PROF-01 | Typed/raw profile, import/export/backup | `/api/profile`, `/api/settings/profile`, `/api/settings/profile/{import,export,backup}`, `app/routes/profile_import.py` | Covered |
-| PROF-02 | Extraction limits and commit | `/api/profile/import/{extract,commit}`, `app/profile_store.py` | Covered |
-| LLM-01 | Ollama / own-key / none, model list and test | `/api/llm/settings`, `/api/llm/models`, `/api/llm/test`, `domain/llm.py` | Covered |
-| LLM-02 | Local URL and DNS/IP validation, operator-only remote base | `domain/llm.py`, `/api/llm/settings` | Covered |
+| PROF-01 | Typed/raw profile, import/export/backup | `/api/profile`, `/api/settings/profile`, `/api/settings/profile/{import,export,backup}`, `app/routes/profile.py` | Covered |
+| PROF-02 | Extraction limits and commit | `/api/profile/import/{extract,commit}`, `app/routes/profile_import.py`, `app/profile_store.py` | Covered |
+| LLM-01 | Local, remote or no model, model list and test | `/api/llm/settings`, `/api/llm/models`, `/api/llm/test`, `domain/llm.py` | Covered |
+| LLM-02 | Local URL and DNS/IP validation, HTTPS for custom endpoints in authenticated mode | `domain/llm.py`, `app/routes/llm.py`, `/api/llm/settings` | Covered |
 | LLM-03 | Local chat with explicit context window and usage | `domain/llm.py`, `app/services/scoring.py` | Covered |
 | SCORE-01 | Structured score parse and evidence | `domain/scoring.py`, `/api/jobs/{job_id}/score` | Covered |
 | SCORE-02 | Deterministic unified score and freshness | `domain/scoring.py` | Covered |
@@ -149,8 +147,8 @@ volume; it never pushes.
 | SET-04 | Reset-to-default and danger zone | `/api/settings`, `/api/settings/profile/import` | Covered |
 | NOT-01 | In-app list, unread badge, dismissal, SSE and polling | `/api/notifications`, `/api/notifications/{unread-count,stream,read-all,dismiss-all}`, `web/components/notifications.tsx` | Covered |
 | NOT-02 | Opt-in topics, quiet hours, digest, signed unsubscribe | `/api/notifications/settings`, `/api/notifications/unsubscribe`, `app/services/notifications.py` | Partial — email delivery **not configured** (G1) |
-| PRIV-01 | Full export with redacted secrets | `/api/privacy/export`, `app/services/privacy.py` | Covered |
-| PRIV-02 | Typed-confirmation deletion | `/api/privacy/account`, `web/components/privacy.tsx` | Covered |
+| PRIV-01 | Per-user export with row limits and redacted secrets | `/api/privacy/export`, `app/services/privacy.py` | Covered |
+| PRIV-02 | Typed confirmation and report of deleted and retained data | `/api/privacy/account`, `web/components/privacy.tsx` | Covered |
 | PRIV-03 | Batched retention and maintenance | `/api/operator/maintenance/run`, `app/services/maintenance.py` | Covered |
 | MCP-01 | `status`, `hardware_check`, `recommend_model`, `pull_model`, `setup_cv`, `read_settings`, `choose_sources`, `start_discovery` over loopback | `mcp/tools.py`, `mcp/server.py` | Covered |
 | MCP-02 | CV setup only under approved local processing | `mcp/tools.py` (`setup_cv`), `/api/llm/settings` | Covered |
@@ -160,58 +158,59 @@ volume; it never pushes.
 | ID | Implemented surface | Receipt | Status |
 |---|---|---|---|
 | AUTH-01 | Local owner upsert, Host allowlist, active boot checks | `app/auth.py`, `app/middleware.py`, `app/config.py` (`Settings.validate_for_startup`) | Covered |
-| AUTH-02 | Sessions, revocation, CSRF, roles, invitation acceptance | `/api/auth/{logout,magic-link/consume,invitations/accept}`, `/api/admin/sessions/{id}/revoke`, `app/routes/auth.py` | Partial — magic-link e-mail **not configured** (G1) |
+| AUTH-02 | Sessions, revocation, CSRF, roles, invitation acceptance | `/api/auth/{logout,magic-link/consume,invitations/accept}`, `/api/admin/sessions/{session_id}/revoke`, `app/routes/auth.py` | Partial — magic-link e-mail **not configured** (G1) |
 | ADMIN-01 | Monitoring and KPIs | `web/components/admin.tsx`, `/api/admin/monitoring`, `/api/operator/status` | Covered |
-| ADMIN-02 | Users search/filter/state/purge, invitations, audited sessions | `/api/admin/users`, `/api/admin/users/{id}/{state,purge}`, `/api/admin/invitations`, `/api/admin/audit` | Partial — no impersonation surface (G4) |
+| ADMIN-02 | Users search/filter/state/purge, invitations, audited sessions | `/api/admin/users`, `/api/admin/users/{user_id}/{state,purge}`, `/api/admin/invitations`, `/api/admin/audit` | Partial — no impersonation surface (G4) |
 | ADMIN-03 | Jobs browser, run control, audit | `/api/admin/jobs`, `/api/admin/discovery/runs`, `web/app/(en)/legal/[document]/page.tsx`, `web/app/(en)/operator/page.tsx` | Partial — no admin docs panel (G4) |
 | ADMIN-04 | Admin stop of any run with audit | `/api/admin/discovery/runs/{run_id}/stop`, `app/services/admin.py` | Covered |
-| PKG-01 | One-command installer, readiness gate, no startup outbound | `install.sh`, `compose.lite.yml`, `Dockerfile`, `deploy/lite/entrypoint.sh`, `/api/healthz` | Covered |
-| PKG-02 | Data survives restart/upgrade on one volume; rollback | `install.sh` (named volume), `deploy/lite/entrypoint.sh` (`/data`), `scripts/deploy_hireex.py --rollback` | Covered for restart; upgrade/rollback receipts are release-time (R3–R5) |
-| PKG-03 | amd64 and arm64 images on the accepted SHA | `.github/workflows/image.yml`, `scripts/lite_smoke.sh` | Built and smoked in CI; **no image is published** until the release gate (R5) |
-| QA-01 | Keyboard, a11y, 320/375 px, themes, EN/RU/HE | `web/tests/**` (Playwright + axe) | Covered — see [G6](#confirmed-gaps) |
+| PKG-01 | One-command installer, readiness gate, no outbound traffic on fresh default startup | `install.sh`, `compose.lite.yml`, `Dockerfile`, `deploy/lite/entrypoint.sh`, `/api/healthz` | Partial — verify startup network behavior separately in R1 (G5) |
+| PKG-02 | Restart, upgrade and recovery on a persistent volume | `install.sh`, `deploy/lite/entrypoint.sh` (`/data`), `scripts/deploy_hireex.py --rollback` | Partial — restart health has a smoke test. Verify persistence and recovery in R1 and R8 (G5) |
+| PKG-03 | amd64 and arm64 images on the accepted SHA | `.github/workflows/image.yml`, `scripts/lite_smoke.sh`, `.github/workflows/release.yml` | Covered for build and smoke (R2). Record release digests in R3 and public availability in R7 (G5) |
+| QA-01 | Keyboard, a11y, 320/375 px, themes, EN/RU/HE | `web/e2e/` (Playwright + axe) | Covered — see [G6](#confirmed-gaps) |
 | QA-02 | Clean-room provenance and standard suites | `scripts/check_clean_room.py`, `docs/clean-room-manifest.json`, CI `provenance` job | Covered |
-| DEP-01 | Production and isolated demo compositions | `deploy/{production,demo}.yml`, `deploy/Caddyfile`, `scripts/deploy_hireex.py` | **External** — not deployed; demo runtime flags **not implemented** (G3) |
+| DEP-01 | Production and isolated demo compositions | `deploy/{production,demo}.yml`, `deploy/Caddyfile`, `scripts/deploy_hireex.py` | **External** — demo runtime implemented (G3). Verify demo isolation and restart in R4–R5 and production in R6 |
 
 ## Confirmed gaps
-
-These are confirmed by reading the tree. They are not aspirations.
 
 ### G1 — SMTP requires explicit operator configuration
 
 - `app/services/mail.py` implements bounded `smtps://` and `smtp://` + STARTTLS
-  delivery; `app/main.py` installs it when `HIREEX_SMTP_URL` and
-  `HIREEX_SMTP_FROM` are both configured. Neither credentials nor message bodies
-  appear in errors or logs. `tests/test_mail.py` verifies the transport without
-  network calls.
-- Unconfigured local/default installs still answer `503` honestly. Demo mode
-  never installs the mailer. Invitation tokens remain available out of band.
+  delivery. Outside demo mode, `app/main.py` installs it when
+  `HIREEX_SMTP_URL` and `HIREEX_SMTP_FROM` are both configured.
+  `tests/test_mail.py` checks delivery and redaction of credentials and
+  message bodies with a fake transport.
+- Magic-link requests return `409` in local single-user mode and `503`
+  in authenticated mode without a mailer. Demo mode blocks those requests
+  and never installs the mailer.
 - Magic links and opt-in e-mail notifications are therefore implemented, but
   production use still needs an actual SMTP account, delivery verification and
   the production rollout gate. No successful live e-mail delivery is claimed.
 
-### G2 — Closed: there is no payment surface
+### G2 — Payment removal complete
 
-- The plan, wallet, checkout, referral and payment-webhook code was removed;
-  migration `0020_drop_billing` drops its tables. The application takes no
-  payment and stores no payment details.
+- The Lite application has no payment routes. Migration `0020_drop_billing`
+  drops the billing tables.
 - `tests/test_demo.py::test_no_payment_routes_are_registered` checks that no
-  payment route is registered. Model calls run on each user's own provider key.
+  payment route is registered. Local users can disable AI, choose a local
+  model or configure their own remote provider.
 
-### G3 — Demo runtime is implemented; deployment is still external
+### G3 — Demo runtime and deployment checks
 
-- `app/demo.py` and `DemoGuardMiddleware` refuse provider configuration,
-  invitations, profile/settings writes and destructive operations. Demo never
-  runs passwordless-local auth and cannot install the SMTP mailer.
+- `HIREEX_DEMO_MODE=true` requires authenticated remote mode and a seed
+  directory (`app/config.py`). `app/demo.py` and `DemoGuardMiddleware` in
+  `app/main.py` block source collection, provider configuration, invitations,
+  profile and settings changes, and account deletion. Demo has no SMTP mailer.
 - `HIREEX_DEMO_SEED` loads only explicitly synthetic postings after migrations at
-  startup. The import is idempotent and offline; failed seeding blocks readiness.
-  `HIREEX_DEMO_RESET_ON_START` is refused; reset is never automatic.
-- `tests/test_demo.py` proves the blocked/allowed HTTP contracts and seed safety
-  with synthetic fixtures. No public demo deployment is claimed yet.
+  startup. The import uses stable keys and runs offline. Failed seeding
+  blocks readiness. Demo mode rejects `HIREEX_DEMO_RESET_ON_START=true`.
+- `tests/test_demo.py` exercises allowed and blocked requests and seed
+  validation with synthetic fixtures. Verify repeat imports on restart and
+  record deployment checks separately for the candidate image.
 
 ### G4 — Admin surface narrower than ADMIN-02/03
 
 - Implemented admin tabs: Monitoring, Users, Sessions, Invitations, Jobs &
-  discovery, Audit (`web/components/admin.tsx:2034`).
+  discovery, Audit (`web/components/admin.tsx`).
 - User mutations: state (`deactivate`/`restore`), purge, session revocation.
   No impersonation endpoint or UI exists.
 - There is no admin UI panel for docs. Legal documents are served at
@@ -219,19 +218,24 @@ These are confirmed by reading the tree. They are not aspirations.
 
 ### G5 — Packaging evidence boundary
 
-- The image workflow builds both architectures and runs
-  `scripts/lite_smoke.sh` (readiness, static asset, one API call, no
-  connection string in logs, invalid-config refusal), but it does not push.
-- No GHCR image, digest, or `hireex.ai` / `demo.hireex.ai` deployment is claimed
-  here. Those are release-plan steps R5–R7 and require explicit owner approval.
+- The image workflow builds both architectures without pushing.
+  `scripts/lite_smoke.sh` checks readiness, static assets, an API call,
+  restart health, demo fixtures, logs and invalid configuration refusal.
+- R1 checks startup network behavior and persistence across restarts
+  and upgrades. R8 requires a compatible backup and a recovery rehearsal.
+  Record each separately from restart health.
+- The release workflow can push to GHCR on a published release (R3).
+  R4–R5 cover demo verification and R6 covers production. R7 requires
+  owner approval and an anonymous check of the exact public artifact.
+  Keep the results for each stage with the candidate SHA and digests.
 
 ### G6 — UX breadth claims need runtime receipts
 
 - SH-08, JOB-16, and QA-01 describe state coverage, keyboard, screen-reader,
   mobile width, RTL, and contrast acceptance. The components and Playwright/axe
   tests exist, but this checklist does not include a recorded browser pass for
-  every state in every locale. Treat them as covered-by-test, pending the
-  Task 52 GREEN run.
+  every state in every locale. Record tested combinations, gaps and
+  results for each candidate.
 
 ## Not claimed here
 

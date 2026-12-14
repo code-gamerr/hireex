@@ -1,169 +1,90 @@
-# Пайплайн ингеста HireEx
+# Сбор вакансий в Hireex
 
-Этот документ описывает, как вакансии из внешних источников попадают в таблицу
-`job_listings`.
+[English](../ingestion.md) · [Первый поиск](../getting-started.md) · [Адаптеры источников](../sources.md)
 
-## Обзор
+Сразу после установки все источники вакансий выключены. В разделе
+**Настройки → Источники** включите один источник, сохраните нужные
+идентификаторы досок вакансий и запустите **Поиск**. Для сбора модель
+не нужна. Проверьте первый результат до включения автоматического режима.
 
-Пайплайн ингеста забирает вакансии из двух семейств адаптеров (API ATS-бордов и
-remote-фиды), дедупит, прогоняет
-лёгкий LLM-префильтр и сохраняет канонические `JobListing`. Wave-оркестратор
-диспатчит на несколько источников конкурентно (cap = 2), так что падение одного
-не блокирует остальных.
+Руководство описывает текущие исходники. В [образ Lite](../../Dockerfile)
+входят `app/`, `domain/` и `mcp/`. Старые каталоги `api/`, `core/`
+и `flows/` остались в репозитории за пределами этого образа.
 
-## Адаптеры источников
+## Выбор источника
 
-Каждый адаптер регистрируется на импорте через `@register_source`
-(`core/sources/registry.py:29-60`). Реестр опрашивается перед каждым циклом
-ингеста (`core/sources/registry.py:83-97`).
+`GET /api/sources` показывает [зарегистрированные адаптеры](../../domain/sources/registry.py),
+их доступность, состояние переключателей и типы досок. Даже доступному
+адаптеру могут потребоваться дополнительные настройки. Сам источник может
+отказать в доступе.
 
-Используются только официальные документированные эндпоинты: публичные API
-ATS-бордов и опубликованные JSON/RSS-фиды. Ни один адаптер не логинится в
-сторонний аккаунт, не управляет браузером и не обходит защиту от ботов. Каждый
-запрос несёт честный User-Agent `HireEx/<version>`; `HIREEX_HTTP__CONTACT`
-(URL или email, по умолчанию пусто) добавляет `(+<contact>)`, чтобы операторы
-апстрима могли связаться с владельцем инстанса (`core/utils/user_agent.py`).
+| Источник | Что указать |
+|---|---|
+| Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Rippling | Идентификатор доски вакансий, опубликованный работодателем. Hireex не подбирает и не перебирает идентификаторы. |
+| RemoteOK, Jobicy | Идентификатор не нужен. Для всей установки действует общий лимит Jobicy — не чаще одного нового цикла обновления в час. |
+| Airtable | Для загрузки через API нужны ссылка на представление, которым вы вправе пользоваться, и настроенный `AIRTABLE_API_KEY`. Вставленный CSV обрабатывается на вашем сервере Hireex без обращения к Airtable. |
+| LinkedIn | Недоступен в этой сборке. |
 
-Список источников этой сборки, правила отказов (403/429) и атрибуции описаны
-в `docs/ingestion.md`.
+`GET /api/settings` возвращает ваши настройки. `PUT /api/settings` обновляет
+`sources` и `source_boards`. На каждого провайдера можно сохранить до 20 досок.
+Если переданный список `source_board_baseline` устарел и сервер вернул
+HTTP 409, загрузите настройки заново и сверьте списки. [API настроек](../../app/routes/settings.py)
 
-### 1. ATS Direct (`core/sources/ats_direct/`)
+## Дополнительные списки компаний
 
-**Точки входа**: `GreenhouseAdapter`, `LeverAdapter`, `AshbyAdapter`
-(`adapter.py`).
+Оба способа работы с файлами добавлены после `v0.4.0`. Готового каталога
+реальных работодателей в поставке нет.
 
-Читает курируемый список slug'ов из `config/ats_companies.toml`
-(`companies.py`) + DB-seed из `companies_seed` (MT-541). Без auth — все slug'и
-public HTTP GET. Per-slug HTTP-ошибки логируются и пропускаются.
+- **Локальный каталог без подписи.** Браузер читает ваш
+  [файл `hireex.local-registry.v1`](../../web/lib/local-registry.ts). В черновик
+  можно добавить доски только из подходящих записей `candidate`. При сохранении
+  на ваш сервер уходят изменённые списки идентификаторов и их прежние значения.
+  Переключатели источников остаются как были. Поиск по действующему расписанию
+  может использовать сохранённые доски.
+- **Подписанный файл компаний.** При предпросмотре весь файл отправляется
+  на ваш сервер для проверки. Сверьте ключ издателя по независимому каналу
+  до подтверждения выбранных досок. Сама подпись не даёт права на сбор или
+  распространение данных. См. [пакеты и подписки](../packs.md).
 
-- **Загрузка slug'ов**: `load_companies_with_seed()` мерджит TOML-оверрайды с
-  DB-строками. TOML побеждает.
-- **Per-slug delay**: 1 сек база + jitter 0.5 сек против rate-limit
-  phase-locking.
-- **Парсеры**: один на ATS (`parse_greenhouse_job`, `parse_lever_job`, ...).
+В [демокаталоге](../../web/components/local-registry.tsx) четыре вымышленных
+примера только для просмотра. Отдельный [набор для деморежима](../../deploy/demo-seed/jobs.json)
+содержит три синтетические вакансии. Сбор в деморежиме заблокирован.
+Эти примеры не подтверждают доступ к реальным источникам или развёртывание.
 
-### 2. Remote-фиды (`core/sources/remote_rss/`)
+## Запуск и проверка результата
 
-**Точка входа**: `RemoteOKAdapter` (`adapter.py`).
+- `POST /api/ingest/run` собирает вакансии напрямую из включённых источников
+  по вашим настройкам. Лимит — 60 HTTP-запросов с учётом проверки правил
+  для роботов и загрузки страниц. Если обязательная доска не указана,
+  ответ содержит `no board configured`.
+- `POST /api/ingest/airtable-csv` принимает в поле `csv` текст CSV или ссылку
+  на представление Airtable. Запрос к API выполняется только для ссылки.
+- Для [поиска с историей](../../app/routes/discovery.py)
+  `POST /api/discovery/runs` создаёт запуск, а
+  `POST /api/discovery/runs/{run_id}/execute` выполняет один шаг с лимитами.
+  Поиск и прямой сбор используют [общую функцию формирования запросов](../../app/services/discovery.py).
 
-Public JSON. Remote-only; адаптер hardcode `work_type = "remote"`.
+[Ответ сервера](../../app/routes/ingest.py) содержит число запросов `requests_made`,
+количество полученных записей по источникам `by_source` и ошибки `failures`.
+Даже при успешном HTTP-ответе проверьте причину ошибки и признак `refused`.
+При HTTP 401, 403, 429 или запрете в robots.txt Hireex прекращает
+обращаться к источнику до конца запуска. Остальные источники могут вернуть
+результаты. В `HIREEX_CONTACT` оператор может указать адрес электронной почты
+или HTTP(S)-ссылку для заголовка User-Agent. [Правила запросов](../../domain/sources/base.py)
 
-- **Remote OK**: публичный JSON API на `https://remoteok.com/remote-jobs.json`.
-  Условия API требуют указывать Remote OK как источник и ставить ссылку на
-  него. Адаптер подписывает источник "Remote OK" в каталоге источников и
-  сохраняет собственную страницу вакансии на remoteok.com (поле `url` API) как
-  `job_posting_url`, так что каждая вакансия ведёт обратно на Remote OK. При
-  изменении отображения вакансий сохраните оба пункта.
+## Сохранение вакансий
 
-## Поток ингеста: `flows/ingest.py`
+[IngestService](../../app/services/ingest.py) приводит данные к единому виду
+и добавляет или обновляет записи в общей таблице `job_postings`. Сохраняйте
+название источника `attribution` вместе со ссылкой на вакансию `url`.
+Для Remote OK и Jobicy указывайте название и давайте ссылку на страницу
+вакансии у источника. [Ваши оценки, действия и заметки](multi-tenancy.md)
+хранятся отдельно.
 
-### Высокоуровневая логика
-
-1. Загрузить кандидатский профиль для `user_id` (MT-04).
-2. Опросить enabled источники (`get_enabled_adapters()`).
-3. Для каждого источника — `fetch_jobs_from_source()` с query, location, limit
-   юзера. Shared-fetch-кэш (Redis, 30-мин TTL) коллапсирует одинаковые запросы.
-4. Нормализовать каждую строку: даты, ключевые слова, dedup-hash (SHA256 от
-   "title | company | location" в NFKC casefold).
-5. Upsert в `job_listings` с дедупом по `(source, external_id)`.
-6. Чекпоинт ингеста (MT-256) для resumable state.
-7. Promote agent-постингов (если включено).
-8. Stats: `saved`, `filtered`, `failed`, `skipped`.
-
-### Ключевые функции
-
-- `fetch_jobs_from_source()` (`flows/ingest.py:200-280`).
-- `normalize_job_listing()` (`flows/ingest.py:285-350`).
-- `_save_jobs_to_db()` (`flows/ingest.py:450-520`): batch INSERT с `ON CONFLICT
-  (source, external_id) DO NOTHING`.
-
-### Стратегия дедупа
-
-Колонка `dedup_hash` (`core/db/models.py:331-336`): SHA256(NFKC-casefold(`title
-|company|location`)). Content-based семантический дедуп (MT-119) — строки с
-одинаковым hash маркируются через `duplicate_of`. Primary-key дедуп — по
-`(source, external_id)`.
-
-**Семантический дедуп** (MT-119, миграция `2026_04_22_0005`):
-
-1. После upsert сравнить `dedup_hash` со всеми существующими.
-2. При cosine ≥ threshold — выставить `duplicate_of` и `score_reused_from`.
-3. Не запускать LLM-скорер на дубликате (MT-311).
-
-## Wave: `flows/ingest_wave.py`
-
-**Цель**: диспатч на несколько источников конкурентно.
-
-**Дизайн** (`flows/ingest_wave.py:1-80`):
-
-- Перечисляет enabled источники.
-- Семафор cap=2.
-- Для каждого — `_ingest_one()` корутина → `ingest_jobs()`.
-- Per-source исключения ловятся, конвертируются в `failed=1`. `asyncio.gather()`
-  не short-circuit'ит.
-- Aggregate stats; `per_source` для `/admin/monitoring`.
-
-## Agent ingest bridge: `flows/agent_ingest.py`
-
-**Цель**: промоушн строк из `agent_job_postings` в `job_listings` (A-15).
-
-**Дизайн** (`flows/agent_ingest.py:1-50`):
-
-- Source prefix: `agent_<source_channel>` (e.g. `agent_ats_greenhouse`).
-- Дедуп по существующему UNIQUE индексу `(source, external_id)`.
-- `promote_agent_postings_to_ingest()` → `PromotionReport(inserted,
-  duplicates_skipped, failed)`.
-- Kill switch: `[agent].enabled=false` → `PromotionReport(0,0,0)`.
-- `promoted_ts` стэмпится независимо от исхода — permanent cross-source duplicate
-  не ретраится бесконечно.
-
-## LLM-префильтр: `flows/prefilter.py`
-
-**Цель**: дешёвый LLM-классификатор отсыпает мусор в `filtered_jobs`.
-
-**Pipeline**:
-
-1. Загрузить unscored из `job_listings` (`prefilter_match_score IS NULL`).
-2. Пропустить семантические дубликаты (`duplicate_of IS NOT NULL`) — антидабл.
-3. Для каждого — `LLMPrefilter.classify()`.
-4. Если "irrelevant" — переезд в `filtered_jobs`, `application_status =
-   'irrelevant'`.
-5. Иначе — `prefilter_match_score` на `job_listings` и дальше к scorer'у.
-
-**Промпт**: `prompts/filter_job.md`.
-
-## Скоринг
-
-См. `docs/scoring.md`.
-
-## Rate-limit и устойчивость
-
-- **Вежливость к хостам**: ATS-адаптеры спят 1 сек (±0.5 сек jitter) между
-  slug'ами; все запросы идут через shared-fetch-кэш ниже.
-- **Shared-fetch caching**: два юзера с одинаковыми `(source, query, location,
-  filters)` в окне 30 мин делят один upstream-запрос. Tunable
-  `HIREEX_INGEST_SHARED_FETCH_TTL`; floor 60 сек.
-
-## Чекпоинты: `core/checkpoint.py`
-
-`IngestCheckpoint` (MT-256) трекает per-source state across restarts:
-завершённые в этом цикле комбинации (query, location, filters). Чекпоинты переживают рестарты daemon'а.
-
-## Запись в БД
-
-Каждый адаптер возвращает список raw-dict'ов. Поток зовёт
-`normalize_job_listing()` → `_save_jobs_to_db()`:
-
-1. Upsert в `job_listings` по `(source, external_id)`.
-2. Поля `JobListing`: `role_title`, `company_title`, `location`, `salary_min`,
-   `salary_max`, `salary_currency`, `posting_date`, `description`, `url`,
-   `source`, `external_id`, `search_query`, `search_location`, `dedup_hash`,
-   `semantic_sim`, `duplicate_of`, `first_seen`, `last_seen`.
-
-## Известные пробелы
-
-1. **Семантический dedup-индекс**: `2026_04_22_0005` создаёт `duplicate_of` и
-   `score_reused_from`, но точный cosine-threshold не вшит в `flows/ingest.py`.
-2. **Agent signal channels**: проверьте `[agent].enabled=true` для bridge.
-3. **Tavily**: `flows/ingest.py` импортирует `flows/agent_ingest.py`, но не
-   зовёт Tavily напрямую. Точка интеграции — `core/agents/dispatch.py`.
+[Ключ `dedup_key`](../../domain/jobs.py) строится из источника и идентификатора
+вакансии. Если идентификатора нет, используются источник, компания, должность,
+местоположение и формат работы. `accepted` считает уникальные корректные ключи
+в этой партии, включая уже известные вакансии. `exact_duplicates` считает
+повторы внутри партии. `invalid` показывает число записей, отклонённых при
+нормализации. `linked` считает смысловые совпадения, если передан модуль
+сравнения. При прямом сборе он не подключён.

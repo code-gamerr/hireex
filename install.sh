@@ -243,7 +243,7 @@ fi
 say "starting container $CONTAINER on 127.0.0.1:$PORT"
 # `created_container` is set only after this run's `docker run` succeeds, so a
 # failed run never deletes a container that another process created meanwhile.
-if ! docker run -d \
+if ! docker run -d --pull=never \
     --name "$CONTAINER" \
     --restart unless-stopped \
     --platform "linux/$PLATFORM" \

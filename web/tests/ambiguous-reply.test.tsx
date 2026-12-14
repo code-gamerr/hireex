@@ -336,6 +336,7 @@ it.each([200, 409])("posts only the selected ID, action and revision through Job
     }
     if (url.match(/\/jobs\/a(?:\?|$)/)) return response({ item: a, previous_id: null, next_id: null, evaluation: null });
     if (url.endsWith("/account")) return response({ role: "owner" });
+    if (url.endsWith("/demo/status")) return response({}, 404);
     if (url.endsWith("/settings/profile")) return response({ version: 1, profile: { headline: "Synthetic" } });
     return response({});
   });

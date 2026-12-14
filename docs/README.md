@@ -1,7 +1,7 @@
 # Hireex documentation
 
-**Start here:** [your first useful result](getting-started.md).
-It follows one path from local installation to a saved job.
+Start with [your first useful result](getting-started.md) to go from a local
+installation to a saved job.
 
 ## Choose the task
 
@@ -14,21 +14,20 @@ It follows one path from local installation to a saved job.
 | Extend sources, respect API terms, prepare a vetted installer | [Source extension contract](source-extension-contract.md) |
 | Operate the Claude plugin | [Plugin setup and acceptance](pro-hx02-plugin.md) |
 | Review current release gates and deployment requirements | [Release plan](release-plan.md) |
-| Inspect acceptance evidence and known gaps | [Acceptance](acceptance.md) |
+| Check capabilities, automated coverage and known gaps | [Acceptance checklist](acceptance.md) |
 
 ## Engineering references
 
-- [Current implementation design](superpowers/specs/2026-12-07-hireex-clean-room-design.md)
-- [Capability matrix](superpowers/specs/2026-12-07-hireex-parity-matrix.md)
+- [Lite runtime and configuration](lite-mode.md)
+- [Job collection](ingestion.md) · [Русский](ru/ingestion.md)
+- [Shared postings and private user data](multi-tenancy.md) · [Русский](ru/multi-tenancy.md)
 - [Database roles](database-roles.md)
 - [Privacy](legal/privacy.md) and [terms](legal/terms.md)
 - [Independent implementation manifest](clean-room-manifest.json)
 
-Existing reference links remain in place. A document's example is not a receipt
-for a different revision: check its runtime paths and acceptance SHA before
-using an older operational procedure. The current candidate runs `app/domain`
-with a Next.js static frontend; historical runtime paths in other documents do
-not change that entrypoint.
+The [Lite build](../Dockerfile) packages `app/`, `domain/` and `mcp/` with a
+static Next.js frontend. Older guides that use `api/`, `core/` or `flows/`
+describe a different runtime. Check the exact revision you plan to use.
 
 ## How to report a problem
 

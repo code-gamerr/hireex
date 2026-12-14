@@ -152,6 +152,7 @@ class FakeApplicationsApi {
     if (url.pathname === "/api/account" && method === "GET") {
       return json({ role: "owner" });
     }
+    if (url.pathname === "/api/demo/status" && method === "GET") return json({}, 404);
     if (url.pathname === "/api/healthz" && method === "GET") {
       return json({ ready: true });
     }

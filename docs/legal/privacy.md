@@ -40,7 +40,11 @@ Mail is unconfigured in the default local install. If an instance operator enabl
 
 ## Job sources
 
-Public job sources are off by default. Hireex reads public postings only from the sources you turn on. Keep the original attribution with each posting, and follow the terms of the job boards you collect from and the laws that apply to you.
+Public job sources are off by default. Regular searches use the sources you turn on. Keep the original attribution with each posting, and follow the terms of the job boards you collect from and the laws that apply to you.
+
+Pack subscriptions are off by default. To preview a publisher's key, Hireex downloads the signed index over HTTPS before you confirm an import. When you confirm, Hireex fetches the index again and downloads the matching packs. Each index or pack host can see your Hireex server's outgoing IP address and which files it requests from that host.
+
+If a pack contains job links, a confirmed import or a later subscription update can fetch postings from their original sources even when those sources are off for regular searches. Scheduled updates require a confirmed first import, a pinned publisher key and an interval you set.
 
 ## Your rights and complaints
 

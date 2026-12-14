@@ -269,6 +269,7 @@ def test_installer_success_prints_the_ready_url_for_the_selected_platform(
         f"ghcr.io/sipyourdrink-ltd/hireex-oss:v{_APP_VERSION}"
     ) in calls
     assert "docker volume create hireex-lite-data" in calls
+    assert "docker run -d --pull=never " in calls
     assert "-p 127.0.0.1:8080:8080" in calls
     # A successful install is never torn down.
     assert "docker rm -f" not in calls
@@ -482,6 +483,7 @@ def test_installer_archive_stays_tag_based_not_digest_pull(
     calls = _calls(state)
     assert "docker load" in calls
     assert "docker pull" not in calls
+    assert "docker run -d --pull=never " in calls
 
 
 def test_installer_reuse_volume_opt_in_succeeds_without_recreating(

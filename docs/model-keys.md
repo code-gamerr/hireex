@@ -1,49 +1,33 @@
-# Model keys: bring your own key
+# Model keys in Hireex Lite
 
-## Overview
+[Русский](ru/model-keys.md)
 
-HireEx does not resell language-model access and has no payment surface. Every
-model call made for a user runs on that user's own model-provider key, and the
-provider bills the user directly. The application takes no payment, stores no
-payment details and has no plans, checkout or payment webhooks.
+**No model** (`none`) is the default. You can collect, review and save jobs
+without a key. For matching, save a profile and open **Settings → AI & Models**.
 
-## Model keys
+1. Choose a [provider and model](lite-mode.md#models-and-cv-reading).
+   In local single-user mode, you can use Ollama (`local`) or, on a supported
+   Mac, Apple Foundation Models (`apple_local`). The model can run on another
+   machine on your private network.
+2. For OpenRouter (`own_key`), Hugging Face (`huggingface`) or Workers AI
+   (`cloudflare_workers_ai`), supply your own key or token. Workers AI also
+   needs an account ID. For `openai_compatible` or `anthropic_compatible`,
+   verify the exact endpoint before entering its key.
+3. Choose **Save**. **Test model** (`POST /api/llm/test`) sends a short request
+   to the saved destination. Remote services may charge you directly.
 
-- A user stores an OpenRouter key in Settings (`user_settings.openrouter_api_key`).
-- `OpenRouterBackend` built for a user (`core/llm/backends/openrouter.py`)
-  uses only that key. Without one it raises `UserApiKeyMissingError`
-  (`core/llm/errors.py`); a removed key is picked up within 30 seconds and
-  raises the same error on the next call. The operator key is never used in
-  its place.
-- Routes that queue model work (`/score/run`, `/score/rescore-one`,
-  `/rescore`) check for the key up front with `require_user_llm_key`
-  (`core/settings_store.py`) and answer 400 instead of failing in the
-  background. The API maps the error to
-  `{"detail": {"kind": "llm_key_missing", "detail": "..."}}` with status 400.
-- Only operator-run commands without a user (CLI, evaluation tooling) use
-  `OPENROUTER_API_KEY`. A multi-user deployment can leave it empty.
-- Score rows keep `model_used`, `prompt_tokens` and `completion_tokens` for
-  the user's own reference; nothing is priced or charged.
+Remote matching sends profile fields and job text to the selected service.
+Remote CV reading requires separate consent for each request.
+See [privacy and data use](legal/privacy.md).
 
-There is no prepaid wallet, top-up, per-call price, markup, minimum charge,
-included monthly model credit, per-user provider sub-key or operator-funded
-free-model pool.
+## Replace or remove a key
 
-## Tavily
+The [settings store](../domain/llm.py) keeps keys in a private file per user.
+Privacy exports omit them. [`GET /api/llm/settings`](../app/routes/llm.py)
+reports `api_key_configured` for the selected destination.
 
-Agent web research runs only on the Tavily key the user stored in their own
-settings; there is no installation-wide key (`TAVILY_API_KEY` is ignored).
-Without a user key the feature is off. Per-user and global daily call caps are
-held in Redis (`core/agents/tavily_wallet.py`, a call counter, not a money
-balance).
-
-## Limits
-
-Usage limits exist only to protect capacity and prevent abuse. They are the
-same for every user and cannot be raised by payment.
-
-## Related Files
-
-- `core/llm/backends/openrouter.py` — user-key-only backend
-- `core/llm/errors.py` — `UserApiKeyMissingError`
-- `core/settings_store.py` — per-user settings and `require_user_llm_key`
+- Enter a new key and save to replace it. Leaving the field blank keeps the key.
+- Choosing `none` stops model calls and preserves saved keys. To remove the
+  selected remote connection's key from Hireex, send `{"api_key": null}` to
+  `PUT /api/llm/settings` while that connection is selected. Revoke the key
+  separately at the provider if needed.

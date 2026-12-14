@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,8 @@ vi.mock("next/link", () => ({
 }));
 
 import JobsPage, { JobsWorkbench } from "@/components/jobs-page";
+import drawerCopy from "@/messages/lanes/drawer.json";
+import { evidence, requirement } from "./fixtures/review-jobs";
 import { formatDate } from "@/i18n";
 import { ExperienceProvider } from "@/lib/use-experience";
 import {
@@ -111,6 +113,7 @@ const scoreBody = {
 
 function installFetch(
   options: {
+    demoStatus?: Response | Promise<Response>;
     experienceMode?: "guided" | "standard" | "power";
     items?: JobPostingDTO[];
     itemsByPage?: Record<number, JobPostingDTO[]>;
@@ -153,12 +156,14 @@ function installFetch(
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/demo/status")) return options.demoStatus ?? json({}, 404);
+    if (url.endsWith("/evidence")) return json({ profile_version: 2, requirements: [requirement], links: [evidence] });
     if (url.endsWith("/settings/profile")) return options.profile ? options.profile() : json({ version: 1, profile: { headline: "Synthetic engineer" } });
     if (url.endsWith("/settings") && options.experienceMode) {
       return json({ experience_mode: options.experienceMode, auto_pipeline: false });
     }
     if (url.endsWith("/account")) {
-      return json({ role: "owner" });
+      return json({ role: options.demoStatus ? "member" : "owner" });
     }
     if (/\/jobs\/[^/?]+\/score$/.test(url) && init?.method === "POST") {
       calls.score.push(url);
@@ -272,6 +277,71 @@ async function clickRowApplied(
 }
 
 describe("jobs page", () => {
+  it.each([
+    ["en", "Read-only demo", "Install for free"],
+    ["ru", "Демо только для просмотра", "Установить бесплатно"],
+    ["he", "הדמו מיועד לצפייה בלבד", "התקנה בחינם"],
+  ] as const)("keeps the demo list and details read-only in %s", async (locale, text, install) => {
+    const item = { ...first, company: "Fjord Example", source: "demo-seed", score: null };
+    installFetch({ demoStatus: json({ available: true }), items: [item],
+      detail: { item, previous_id: null, next_id: "j-2" } });
+    const user = userEvent.setup();
+    const view = render(<JobsPage locale={locale} />);
+    const title = await screen.findByRole("button", { name: item.title });
+    expect(screen.queryByTestId("job-actions-j-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pipeline-player")).not.toBeInTheDocument();
+    expect(screen.getByText(text, { exact: false })).toBeVisible();
+    expect(screen.getByRole("link", { name: install })).toHaveAttribute("href", "https://hireex.ai/#setup");
+    expect(screen.getByRole("searchbox")).toBeEnabled();
+    expect(within(screen.getByTestId("jobs-table")).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(document.getElementById("saved-view-name")).toBeNull();
+    fireEvent.keyDown(title.closest("[data-job-id]")!, { key: " " });
+    expect(screen.queryByTestId("bulk-bar")).not.toBeInTheDocument();
+
+    await user.click(title);
+    expect(navigation.replace).toHaveBeenCalledWith(expect.stringContaining("job=j-1"), { scroll: false });
+    navigation.params = new URLSearchParams("job=j-1");
+    view.rerender(<JobsPage locale={locale} />);
+    const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText(text, { exact: false })).toBeVisible();
+    expect(within(drawer).getByRole("link", { name: install })).toHaveAttribute("href", "https://hireex.ai/#setup");
+    expect(drawer.querySelector("[data-job-action], .jobs-reply")).toBeNull();
+    expect(within(drawer).queryByTestId("jobs-edit-note")).not.toBeInTheDocument();
+    expect(within(drawer).queryByTestId("drawer-score")).not.toBeInTheDocument();
+    for (const key of "nasioru") fireEvent.keyDown(drawer, { key });
+    await user.click(within(drawer).getByRole("tab", { name: drawerCopy[locale]["drawer.tabs.evidence"] }));
+    const links = await within(drawer).findByTestId("requirement-evidence");
+    expect(await within(links).findByText(evidence.source_label)).toBeVisible();
+    expect(within(links).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.keyDown(drawer, { key: "j" });
+    expect(navigation.replace).toHaveBeenLastCalledWith(expect.stringContaining("job=j-2"), { scroll: false });
+    await user.keyboard("{Escape}");
+    expect(navigation.replace).toHaveBeenLastCalledWith(expect.not.stringContaining("job="), { scroll: false });
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toEqual([]);
+  });
+
+  it("waits for demo status and keeps editing available to ordinary members", async () => {
+    let resolve!: (response: Response) => void;
+    const demoStatus = new Promise<Response>((done) => { resolve = done; });
+    const calls = installFetch({ demoStatus });
+    renderPage();
+    await screen.findByText(first.title);
+    expect(screen.queryByTestId("job-actions-j-1")).not.toBeInTheDocument();
+    await act(async () => resolve(json({}, 404)));
+    expect(screen.getByTestId("pipeline-player")).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: `Save: ${first.title}` }));
+    expect(calls.actions).toEqual([{ action: "saved", selection: { kind: "ids", ids: ["j-1"] } }]);
+  });
+
+  it("keeps jobs readable without advertising a demo if the status check fails", async () => {
+    installFetch({ demoStatus: json({}, 503) });
+    renderPage();
+    expect(await screen.findByText(first.title)).toBeVisible();
+    expect(screen.getByText(/Reload to try again/)).toBeVisible();
+    expect(screen.queryByTestId("job-actions-j-1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Install for free" })).not.toBeInTheDocument();
+  });
+
   it("renders real list data and keeps the filter in the URL", async () => {
     const calls = installFetch();
     renderPage();

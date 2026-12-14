@@ -24,7 +24,8 @@ concurrency:
   group: dependency-security-${{ github.ref }}
   cancel-in-progress: true
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   pip-audit:
@@ -44,22 +45,22 @@ jobs:
           enable-cache: true
 
       - name: Install pip-audit
-        run: uv tool install pip-audit
+        run: uv tool install pip-audit==2.10.1
 
-      - name: Run pip-audit (advisory)
+      - name: Run pip-audit
         id: audit
-        continue-on-error: true
         run: |
-          set -o pipefail
-          # --strict ensures the run fails when any advisory is found; we keep
-          # continue-on-error so the rest of the workflow can post the issue.
-          uv export --no-hashes --frozen 2>/dev/null > /tmp/requirements.txt
+          # Keep the locked dependencies and omit the local editable project.
+          uv export --no-hashes --frozen --no-emit-project > /tmp/requirements.txt
+          # Strict collection errors and confirmed findings can both exit 1.
+          status=0
           uv tool run pip-audit \
             --requirement /tmp/requirements.txt \
             --format json \
             --output pip-audit.json \
-            --strict
-          echo "audit_status=$?" >> "$GITHUB_OUTPUT"
+            --strict || status=$?
+          echo "audit_status=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
       - name: Upload pip-audit report
         if: always()
@@ -67,34 +68,43 @@ jobs:
         with:
           name: pip-audit-report
           path: pip-audit.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
 
-      - name: Open issue on failure (scheduled main only)
-        if: >
-          steps.audit.outcome == 'failure' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      - name: Validate report and track confirmed findings on main
+        if: ${{ !cancelled() && steps.audit.outputs.audit_status != '' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          AUDIT_STATUS: ${{ steps.audit.outputs.audit_status }}
         with:
           script: |
             const fs = require('fs');
-            let body = '## pip-audit found vulnerable Python dependencies\n\n';
-            try {
-              const report = JSON.parse(fs.readFileSync('pip-audit.json', 'utf8'));
-              body += '```json\n' + JSON.stringify(report, null, 2).slice(0, 6000) + '\n```\n';
-            } catch (e) {
-              body += `(failed to parse pip-audit.json: ${e.message})\n`;
+            const report = JSON.parse(fs.readFileSync('pip-audit.json', 'utf8'));
+            const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+            const complete = d => nonempty(d?.name) && nonempty(d.version) && !d.skip_reason &&
+              Array.isArray(d.vulns) && d.vulns.every(v => nonempty(v?.id));
+            if (!Array.isArray(report?.dependencies) || !report.dependencies.length ||
+                !report.dependencies.every(complete)) {
+              throw new Error('Incomplete pip-audit report');
             }
-            body += `\nRun: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const count = report.dependencies.filter(d => d.vulns.length > 0).length;
+            if (process.env.AUDIT_STATUS !== (count ? '1' : '0')) {
+              throw new Error('pip-audit exit status and report disagree');
+            }
+            if (!count || context.ref !== 'refs/heads/main' ||
+                !['schedule', 'workflow_dispatch'].includes(context.eventName)) return;
 
-            const { data: openIssues } = await github.rest.issues.listForRepo({
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const noun = count === 1 ? 'dependency' : 'dependencies';
+            const body = `pip-audit reported findings for ${count} Python ${noun}. See [run ${context.runId}](${url}) for the report.`;
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: 'open',
               labels: 'security,dependencies',
-              per_page: 10,
+              per_page: 100,
             });
-            const existing = openIssues.find(i => i.title.startsWith('[security] pip-audit:'));
+            const existing = openIssues.find(i => !i.pull_request && i.title.startsWith('[security] pip-audit:'));
             if (existing) {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
