@@ -285,6 +285,171 @@ afterEach(() => {
 });
 
 describe("discovery runs", () => {
+  it.each([
+    ["en", "View all saved jobs", "/jobs?view=saved"],
+    ["ru", "Все сохранённые вакансии", "/ru/jobs?view=saved"],
+    ["he", "כל המשרות השמורות", "/he/jobs?view=saved"],
+  ] as const)("opens the saved view in %s", async (locale, label, href) => {
+    installFetch();
+    render(createElement(DiscoveryPage, { locale }));
+    expect(await screen.findByRole("link", { name: label })).toHaveAttribute("href", href);
+  });
+
+  it("recovers a queued run after reload without creating another run", async () => {
+    window.history.replaceState(null, "", `/discovery?run_id=${BASE_RUN.id}`);
+    const { calls } = installFetch({ runs: [runView({ status: "queued", started_at: null })] });
+    const first = render(createElement(DiscoveryPage, { locale: "en" }));
+    const start = await screen.findByRole("button", { name: "Start this queued run" });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    await userEvent.setup().click(start);
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Active")).toBeInTheDocument());
+    first.unmount();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Active")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Start this queued run" })).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([
+      `/api/discovery/runs/${BASE_RUN.id}/execute`,
+    ]);
+  });
+
+  it("does not replay a queued run that is already active at the fresh status read", async () => {
+    const { calls } = installFetch({
+      runs: [runView({ status: "queued", started_at: null })],
+      override: (url, method) => url.endsWith(`/runs/${BASE_RUN.id}`) && method === "GET"
+        ? jsonResponse(runView()) : undefined,
+    });
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Start this queued run" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Active")).toBeInTheDocument());
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+
+  it("keeps one queued execution pending while allowing Stop", async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const { calls } = installFetch({
+      runs: [runView({ status: "queued", started_at: null })],
+      override: (url) => url.endsWith("/execute") ? pending : undefined,
+    });
+    const user = userEvent.setup();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await user.click(await screen.findByRole("button", { name: "Start this queued run" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start this queued run" })).toBeDisabled());
+    await user.click(screen.getByRole("button", { name: "Start this queued run" }));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(calls.filter((call) => call.url.endsWith("/execute"))).toHaveLength(1);
+    await act(async () => { finish(jsonResponse({ run: runView(), results: [] })); });
+  });
+
+  it("shows a source refusal even when the event has a generic message", async () => {
+    installFetch({ events: { [BASE_RUN.id]: [eventView(1, {
+      message: "source failures",
+      details: { failures: [{ source: "lever", reason: "Provider declined this request", refused: true }] },
+    })] } });
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    expect(await screen.findByText(/Provider declined this request/)).toHaveTextContent("lever");
+  });
+
+  it("prevents another Start while the existing queued execution is pending", async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const { calls } = installFetch({
+      runs: [runView({ status: "queued" })],
+      override: (url, method) => url.endsWith("/execute") ? pending
+        : url.endsWith("/discovery/runs") && method === "POST" ? jsonResponse(runView()) : undefined,
+    });
+    const user = userEvent.setup();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await user.click(await screen.findByRole("button", { name: "Start this queued run" }));
+    expect(screen.getByRole("button", { name: "Start with defaults" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Start with defaults" }));
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([
+      `/api/discovery/runs/${BASE_RUN.id}/execute`,
+    ]);
+    await act(async () => { finish(jsonResponse({ run: runView(), results: [] })); });
+  });
+
+  it.each(["unavailable", "wrong UUID"])("does not execute an active run after a %s recovery read", async (failure) => {
+    let reads = 0;
+    const { calls } = installFetch({
+      runs: [runView({ status: "queued" })],
+      override: (url, method) => {
+        if (!url.endsWith(`/runs/${BASE_RUN.id}`) || method !== "GET") return;
+        reads += 1;
+        if (reads === 1) return failure === "unavailable"
+          ? jsonResponse({ detail: "synthetic unavailable" }, 503)
+          : jsonResponse(runView({ id: "22222222-2222-2222-2222-222222222222" }));
+        return jsonResponse(runView());
+      },
+    });
+    const user = userEvent.setup();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await user.click(await screen.findByRole("button", { name: "Start this queued run" }));
+    await user.click(await screen.findByRole("button", { name: "Retry this run" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Active")).toBeInTheDocument());
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+
+  it("allows Stop to cancel a held recovery read without later executing the run", async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const { calls } = installFetch({
+      runs: [runView({ status: "queued" })],
+      override: (url, method) => url.endsWith(`/runs/${BASE_RUN.id}`) && method === "GET" ? pending : undefined,
+    });
+    const user = userEvent.setup();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await user.click(await screen.findByRole("button", { name: "Start this queued run" }));
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(stop).toBeEnabled();
+    await user.click(stop);
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop run" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Stopped")).toBeInTheDocument());
+    await act(async () => { finish(jsonResponse(runView({ status: "queued" }))); });
+    expect(within(screen.getByTestId("discovery-current")).getByText("Stopped")).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([
+      `/api/discovery/runs/${BASE_RUN.id}/stop`,
+    ]);
+  });
+
+  it("restores focus after cancelling or completing the Stop dialog", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    await user.click(stop);
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(stop).toHaveFocus());
+    await user.click(stop);
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop run" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Stopped")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("discovery-current")).toHaveFocus());
+  });
+
+  it("selects the recovered run instead of leaving another run's log and results visible", async () => {
+    const previous = runView({ id: "22222222-2222-2222-2222-222222222222", status: "completed" });
+    window.history.replaceState(null, "", `/discovery?run_id=${previous.id}`);
+    installFetch({ runs: [runView({ status: "queued" }), previous] });
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await screen.findByRole("heading", { name: "Log for 22222222" });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Start this queued run" }));
+    await screen.findByRole("heading", { name: "Log for 11111111" });
+    expect(new URL(window.location.href).searchParams.get("run_id")).toBe(BASE_RUN.id);
+  });
+
+  it("does not execute when creating a run returns an already active run", async () => {
+    const { calls } = installFetch({ runs: [], override: (url, method) =>
+      url.endsWith("/discovery/runs") && method === "POST" ? jsonResponse(runView()) : undefined,
+    });
+    render(createElement(DiscoveryPage, { locale: "en" }));
+    await screen.findByTestId("discovery-no-run");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start with defaults" }));
+    await waitFor(() => expect(within(screen.getByTestId("discovery-current")).getByText("Active")).toBeInTheDocument());
+    expect(calls.filter((call) => call.url.endsWith("/execute"))).toHaveLength(0);
+  });
+
   it("keeps a saved 97 out of a queued run and restores the selected run on reload", async () => {
     const previous = runView({ id: "22222222-2222-2222-2222-222222222222", status: "completed" });
     const queued = runView({ status: "queued" });

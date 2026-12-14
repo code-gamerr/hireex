@@ -141,7 +141,11 @@
     "discovery.results.empty": "Discovery completed with no postings.",
     "discovery.results.ok": "Discovery completed.",
     "discovery.results.untracked": "This run predates complete job tracking.",
-    "discovery.resultsFiltered": "No open jobs from this run match your current filters."
+    "discovery.resultsFiltered": "No open jobs from this run match your current filters.",
+    "discovery.startQueued": "Start this queued run",
+    "discovery.queuedSources": "Starting this run uses your currently enabled sources.",
+    "discovery.sourceRefused": "{source}: request declined — {reason}",
+    "discovery.sourceFailed": "{source}: could not read jobs — {reason}"
   },
   "ru": {
     "discovery.title": "Поиск",
@@ -285,7 +289,11 @@
     "discovery.results.empty": "Поиск завершён без вакансий.",
     "discovery.results.ok": "Поиск завершён.",
     "discovery.results.untracked": "Для этого запуска сохранились неполные сведения о вакансиях.",
-    "discovery.resultsFiltered": "Нет открытых вакансий этого поиска, подходящих под текущие фильтры."
+    "discovery.resultsFiltered": "Нет открытых вакансий этого поиска, подходящих под текущие фильтры.",
+    "discovery.startQueued": "Запустить этот поиск",
+    "discovery.queuedSources": "При запуске будут использованы включённые сейчас источники.",
+    "discovery.sourceRefused": "{source}: источник отклонил запрос — {reason}",
+    "discovery.sourceFailed": "{source}: не удалось прочитать вакансии — {reason}"
   },
   "he": {
     "discovery.title": "גילוי",
@@ -429,6 +437,10 @@
     "discovery.results.empty": "החיפוש הסתיים ללא משרות.",
     "discovery.results.ok": "החיפוש הסתיים.",
     "discovery.results.untracked": "בהרצה זו עדיין לא היה מעקב מלא אחר משרות.",
-    "discovery.resultsFiltered": "אין משרות פתוחות מהרצה זו שתואמות למסננים הנוכחיים."
+    "discovery.resultsFiltered": "אין משרות פתוחות מהרצה זו שתואמות למסננים הנוכחיים.",
+    "discovery.startQueued": "הפעל את החיפוש הזה",
+    "discovery.queuedSources": "החיפוש ישתמש במקורות שמופעלים כרגע.",
+    "discovery.sourceRefused": "{source}: הבקשה נדחתה — {reason}",
+    "discovery.sourceFailed": "{source}: לא ניתן לקרוא משרות — {reason}"
   }
 }

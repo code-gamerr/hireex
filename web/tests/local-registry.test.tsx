@@ -79,6 +79,25 @@ describe("local registry format", () => {
 });
 
 describe("local registry browser", () => {
+  it.each(["en", "ru", "he"] as const)("shows exact selections even after a no-match search in %s", async (locale) => {
+    const fetch = status();
+    const user = userEvent.setup();
+    const options = draft();
+    const c = copy[locale];
+    render(<SettingsLocalRegistry locale={locale} draft={options} signedPack={null} />);
+    await user.upload(await screen.findByLabelText(c.file), fixture([juniper, juniper]));
+    await user.click((await screen.findAllByRole("checkbox"))[0]);
+    await user.type(screen.getByRole("searchbox"), "absent");
+    expect(await screen.findByText(c.noResults)).toBeVisible();
+    const button = screen.getByRole("button", { name: c.stage.replace("{count}", "1") });
+    expect(button).toHaveAccessibleDescription(c.selected + " greenhouse/fictional-juniper");
+    expect(screen.getByText("greenhouse/fictional-juniper")).toHaveAttribute("dir", "ltr");
+    await user.click(screen.getByRole("button", { name: c.clear }));
+    expect(button).toBeDisabled();
+    expect(options.stage).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps file controls absent while pending or when the workspace mode is unknown", async () => {
     let resolve!: (answer: Response) => void;
     const fetch = status(() => new Promise((done) => { resolve = done; }));

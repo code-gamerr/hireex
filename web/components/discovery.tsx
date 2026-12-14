@@ -465,6 +465,14 @@ function statusVariant(
 }
 
 function eventDetail(locale: Locale, event: EventView): string | null {
+  const failures = (Array.isArray(event.details.failures) ? event.details.failures : [])
+    .flatMap((failure: unknown) => {
+      if (!isRecord(failure) || typeof failure.source !== "string" || typeof failure.reason !== "string") return [];
+      return [tc(locale, failure.refused === true ? "discovery.sourceRefused" : "discovery.sourceFailed", {
+        source: `\u2068${failure.source}\u2069`, reason: `\u2068${failure.reason}\u2069`,
+      })];
+    });
+  if (failures.length > 0) return [event.message, ...failures].filter(Boolean).join("\n");
   if (event.message) {
     return event.message;
   }
@@ -839,7 +847,7 @@ function SelectedRunJobs({ runId, locale, revision }: { runId: string; locale: L
           )}
         </>
       ) : <Skeleton className="h-5 w-32" />}
-      <Link className="underline" href={localePath(locale, "/jobs")}>{tc(locale, "discovery.savedJobs")}</Link>
+      <Link className="underline" href={localePath(locale, "/jobs?view=saved")}>{tc(locale, "discovery.savedJobs")}</Link>
     </section>
   );
 }
@@ -880,6 +888,8 @@ export default function DiscoveryPage({
   const [controlError, setControlError] = useState<"failed" | "stale" | "missing" | null>(null);
   const [stopOpen, setStopOpen] = useState(false);
   const [stopReason, setStopReason] = useState("");
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const currentSummary = useRef<HTMLDivElement>(null);
 
   const [logRunId, setLogRunId] = useState<string | null>(null);
   const [logRun, setLogRun] = useState<RunView | null>(null);
@@ -894,6 +904,9 @@ export default function DiscoveryPage({
   const [eventRunId, setEventRunId] = useState<string | null>(null);
 
   const [executeFailedId, setExecuteFailedId] = useState<string | null>(null);
+  const [executionPendingId, setExecutionPendingId] = useState<string | null>(null);
+  const executionPending = useRef<{ id: string; version: number } | null>(null);
+  const recoveryRead = useRef<AbortController | null>(null);
   const [retrying, setRetrying] = useState(false);
   const currentRunRef = useRef<RunView | null>(null);
   const commandVersion = useRef(0);
@@ -1117,6 +1130,9 @@ export default function DiscoveryPage({
   }, []);
 
   async function executeRun(id: string, version: number) {
+    if (executionPending.current?.id === id) return;
+    executionPending.current = { id, version };
+    setExecutionPendingId(id);
     const request = newCommandRequest();
     try {
       const body = await fetchJson("/discovery/runs/" + id + "/execute", {
@@ -1145,31 +1161,44 @@ export default function DiscoveryPage({
       }
     } finally {
       commandRequests.current.delete(request);
+      if (executionPending.current?.version === version) {
+        executionPending.current = null;
+        setExecutionPendingId(null);
+      }
     }
   }
 
   async function retryExecution() {
-    if (!executeFailedId || commandBusy.current) return;
-    const id = executeFailedId;
+    const id = executeFailedId ?? (currentRunRef.current?.status === "queued" ? currentRunRef.current.id : null);
+    if (!id || commandBusy.current || executionPending.current?.id === id) return;
     const version = ++commandVersion.current;
     commandBusy.current = true;
     setRetrying(true);
     const request = newCommandRequest();
+    recoveryRead.current = request;
     try {
       const body = await fetchJson("/discovery/runs/" + id, { signal: request.signal });
       const run = parseRun(body);
       if (!run || run.id !== id) throw new Error("malformed run response");
       if (request.signal.aborted || commandVersion.current !== version) return;
       applyRun(run);
+      selectLogRun(run.id);
+      setLogRun(run);
       setControlError(null);
       setExecuteFailedId(null);
-      if (["queued", "active"].includes(run.status)) void executeRun(id, version);
+      if (run.status === "queued") void executeRun(id, version);
     } catch {
       // Keep the run-specific unconfirmed state until a later authoritative
       // read succeeds. A failed status read does not prove control failure.
+      if (!request.signal.aborted && commandVersion.current === version && currentRunRef.current?.id === id) {
+        setExecuteFailedId(id);
+      }
     } finally {
-      commandBusy.current = false;
-      setRetrying(false);
+      if (commandVersion.current === version) {
+        commandBusy.current = false;
+        setRetrying(false);
+      }
+      if (recoveryRead.current === request) recoveryRead.current = null;
       commandRequests.current.delete(request);
     }
   }
@@ -1188,7 +1217,7 @@ export default function DiscoveryPage({
       setStartState("invalid");
       return;
     }
-    if (commandBusy.current) return;
+    if (commandBusy.current || (currentRunRef.current && !isTerminal(currentRunRef.current.status))) return;
     commandBusy.current = true;
     const version = ++commandVersion.current;
     const request = newCommandRequest();
@@ -1218,7 +1247,7 @@ export default function DiscoveryPage({
       setStartState("idle");
       setControlError(null);
       setReloadToken((value) => value + 1);
-      if (["queued", "active"].includes(run.status)) void executeRun(run.id, version);
+      if (run.status === "queued") void executeRun(run.id, version);
     } catch (error) {
       if (!request.signal.aborted && !isAbort(error)) setStartState("failed");
     } finally {
@@ -1236,8 +1265,14 @@ export default function DiscoveryPage({
   };
 
   const control = async (action: ControlAction) => {
-    if (!currentRun || commandBusy.current) {
+    if (!currentRun || (commandBusy.current && !(action === "stop" && recoveryRead.current)) ||
+      (action === "resume" && executionPending.current?.id === currentRun.id)) {
       return;
+    }
+    if (action === "stop" && recoveryRead.current) {
+      recoveryRead.current.abort();
+      recoveryRead.current = null;
+      setRetrying(false);
     }
     const id = currentRun.id;
     const version = ++commandVersion.current;
@@ -1282,9 +1317,11 @@ export default function DiscoveryPage({
         setControlError("failed");
       }
     } finally {
-      commandBusy.current = false;
       commandRequests.current.delete(request);
-      setBusy(null);
+      if (commandVersion.current === version) {
+        commandBusy.current = false;
+        setBusy(null);
+      }
     }
   };
 
@@ -1421,7 +1458,7 @@ export default function DiscoveryPage({
                 <a href="#discovery-schedule"><CalendarClock aria-hidden />{tc(locale, "discovery.jumpSchedule")}</a>
               </Button>
             </nav>
-            <Card data-testid="discovery-current">
+            <Card data-testid="discovery-current" ref={currentSummary} tabIndex={-1}>
               <CardHeader>
                 <CardTitle>
                   <h2 className="text-base font-semibold">{tc(locale, "discovery.currentTitle")}</h2>
@@ -1517,11 +1554,14 @@ export default function DiscoveryPage({
                       </p>
                     ) : null}
 
+                    {currentRun.status === "queued" ? (
+                      <p className="text-sm text-muted-foreground">{tc(locale, "discovery.queuedSources")}</p>
+                    ) : null}
                     <div className="flex flex-wrap gap-2">
-                      {executeFailedId === currentRun.id && ["queued", "active"].includes(currentRun.status) ? (
-                        <Button variant="outline" disabled={busy !== null || retrying} onClick={() => void retryExecution()}>
+                      {currentRun.status === "queued" || (executeFailedId === currentRun.id && currentRun.status === "active") ? (
+                        <Button variant="outline" disabled={busy !== null || retrying || executionPendingId === currentRun.id} onClick={() => void retryExecution()}>
                           <RefreshCw aria-hidden />
-                          {tc(locale, "discovery.retryExecution")}
+                          {tc(locale, executeFailedId ? "discovery.retryExecution" : "discovery.startQueued")}
                         </Button>
                       ) : null}
                       {currentRun.status === "active" ? (
@@ -1539,7 +1579,7 @@ export default function DiscoveryPage({
                         <Button
                           variant="outline"
                           className="min-h-11 sm:min-h-8"
-                          disabled={busy !== null || retrying}
+                          disabled={busy !== null || retrying || executionPendingId === currentRun.id}
                           onClick={() => control("resume")}
                         >
                           <Play aria-hidden />
@@ -1549,8 +1589,9 @@ export default function DiscoveryPage({
                       {!isTerminal(currentRun.status) ? (
                         <Button
                           variant="destructive"
+                          ref={stopButton}
                           className="min-h-11 sm:min-h-8"
-                          disabled={busy !== null || retrying}
+                          disabled={busy !== null}
                           onClick={() => setStopOpen(true)}
                         >
                           <Square aria-hidden />
@@ -1657,7 +1698,7 @@ export default function DiscoveryPage({
                   ) : null}
 
                   <div className="flex flex-wrap gap-2">
-                    <Button type="submit" className="min-h-11 sm:min-h-8" disabled={startState === "starting"}>
+                    <Button type="submit" className="min-h-11 sm:min-h-8" disabled={startState === "starting" || busy !== null || retrying || (currentRun !== null && !isTerminal(currentRun.status))}>
                       <Play aria-hidden />
                       {startState === "starting"
                         ? tc(locale, "discovery.starting")
@@ -1667,7 +1708,7 @@ export default function DiscoveryPage({
                       type="button"
                       variant="secondary"
                       className="min-h-11 sm:min-h-8"
-                      disabled={startState === "starting"}
+                      disabled={startState === "starting" || busy !== null || retrying || (currentRun !== null && !isTerminal(currentRun.status))}
                       onClick={startWithDefaults}
                       data-testid="discovery-start-defaults"
                     >
@@ -1877,7 +1918,7 @@ export default function DiscoveryPage({
                             />
                             {eventKindLabel(locale, event.kind)}
                           </span>
-                          <span className="text-sm text-muted-foreground">{detail ?? ""}</span>
+                          <span className="whitespace-pre-line text-sm text-muted-foreground">{detail ?? ""}</span>
                         </li>
                       );
                     })}
@@ -2002,7 +2043,10 @@ export default function DiscoveryPage({
       </div>
 
       <Dialog open={stopOpen} onOpenChange={setStopOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          (stopButton.current ?? currentSummary.current)?.focus();
+        }}>
           <DialogHeader>
             <DialogTitle>{tc(locale, "discovery.stopTitle")}</DialogTitle>
             <DialogDescription>{tc(locale, "discovery.stopBody")}</DialogDescription>

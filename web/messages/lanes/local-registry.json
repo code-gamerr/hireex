@@ -24,7 +24,8 @@
     "clear": "Clear selection",
     "capacity": "The selection exceeds 20 boards for a provider, including boards already in the draft.",
     "unavailable": "A selected board is no longer available. Update the selection.",
-    "staged": "Boards added to the draft. Review them under Sources and use Save to apply your changes."
+    "staged": "Boards added to the draft. Review them under Sources and use Save to apply your changes.",
+    "selected": "Selected boards across all results"
   },
   "ru": {
     "title": "Локальный каталог без подписи",
@@ -51,7 +52,8 @@
     "clear": "Снять выбор",
     "capacity": "С выбранными досками будет превышен лимит в 20 досок на провайдера с учётом черновика.",
     "unavailable": "Одна из выбранных досок больше недоступна. Обновите выбор.",
-    "staged": "Доски добавлены в черновик. Проверьте их в разделе «Источники» и сохраните изменения."
+    "staged": "Доски добавлены в черновик. Проверьте их в разделе «Источники» и сохраните изменения.",
+    "selected": "Выбранные доски из всех результатов"
   },
   "he": {
     "title": "קטלוג מקומי ללא חתימה",
@@ -78,6 +80,7 @@
     "clear": "ניקוי הבחירה",
     "capacity": "הבחירה חורגת מהמגבלה של 20 לוחות לספק, כולל הלוחות שכבר נמצאים בטיוטה.",
     "unavailable": "אחד הלוחות שנבחרו אינו זמין עוד. יש לעדכן את הבחירה.",
-    "staged": "הלוחות נוספו לטיוטה. יש לבדוק אותם בסעיף המקורות ולשמור את השינויים."
+    "staged": "הלוחות נוספו לטיוטה. יש לבדוק אותם בסעיף המקורות ולשמור את השינויים.",
+    "selected": "לוחות שנבחרו מכל התוצאות"
   }
 }

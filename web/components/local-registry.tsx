@@ -50,7 +50,10 @@ function RegistryBrowser({ locale, entries, draft }: {
 }) {
   const c = copy[locale];
   const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(searchText(query));
+  const normalizedQuery = searchText(query);
+  const deferredQuery = useDeferredValue(normalizedQuery);
+  const filtering = normalizedQuery !== deferredQuery;
+  const selectedId = useId();
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Map<string, RegistryEntry>());
   const draftBoards = draft?.boards;
@@ -82,13 +85,13 @@ function RegistryBrowser({ locale, entries, draft }: {
           setPage(0);
         }} />
       </label>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" aria-busy={filtering} className="text-sm text-muted-foreground">
         {rows.length ? c.results.replace("{first}", format(first + 1))
           .replace("{last}", format(first + rows.length)).replace("{total}", format(results.length))
           : c.noResults}
       </p>
       {rows.length > 0 && (
-        <ul className="grid min-w-0 list-none gap-1 divide-y p-0">
+        <ul aria-busy={filtering} className="grid min-w-0 list-none gap-1 divide-y p-0">
           {rows.map((entry, index) => {
             const key = registryKey(entry);
             const provider = registryProvider(entry);
@@ -110,7 +113,8 @@ function RegistryBrowser({ locale, entries, draft }: {
                 {canSelect && !existing ? (
                   <label className="flex min-h-11 cursor-pointer items-center gap-3">
                     <input type="checkbox" className="size-4 shrink-0" checked={selected.has(key)}
-                      disabled={draft?.disabled} onChange={(event) => {
+                      disabled={filtering || draft?.disabled} onChange={(event) => {
+                        if (filtering || draft?.disabled) return;
                         const checked = event.currentTarget.checked;
                         setSelected((current) => {
                           const next = new Map(current);
@@ -134,18 +138,29 @@ function RegistryBrowser({ locale, entries, draft }: {
       )}
       {results.length > PAGE_SIZE && (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="min-h-11" disabled={pageIndex === 0}
+          <Button type="button" variant="outline" className="min-h-11" disabled={filtering || pageIndex === 0}
             onClick={() => setPage(pageIndex - 1)}>{c.previous}</Button>
-          <Button type="button" variant="outline" className="min-h-11" disabled={first + PAGE_SIZE >= results.length}
+          <Button type="button" variant="outline" className="min-h-11" disabled={filtering || first + PAGE_SIZE >= results.length}
             onClick={() => setPage(pageIndex + 1)}>{c.next}</Button>
         </div>
       )}
       {draft && (
         <>
+          {plan?.status === "ready" && (
+            <div id={selectedId} className="grid min-w-0 gap-1 text-sm">
+              <p>{c.selected}</p>
+              <ul className="grid min-w-0 gap-1">
+                {[...selected.keys()].map((key) => (
+                  <li className="min-w-0" key={key}><bdi dir="ltr" className="break-all font-mono">{key}</bdi></li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal"
-              disabled={draft.disabled || plan?.status !== "ready"} onClick={() => {
-                if (draft.disabled || plan?.status !== "ready") return;
+              aria-describedby={plan?.status === "ready" ? selectedId : undefined}
+              disabled={filtering || draft.disabled || plan?.status !== "ready"} onClick={() => {
+                if (filtering || draft.disabled || plan?.status !== "ready") return;
                 draft.stage([...selected.values()]);
                 setSelected(new Map());
               }}>{c.stage.replace("{count}", format(selected.size))}</Button>
