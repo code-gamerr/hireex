@@ -8,8 +8,8 @@ import { EvidenceError, readEvidence, removeEvidence, writeEvidence, type Eviden
 import copy from "@/messages/lanes/requirement-evidence.json";
 
 type Edit = { requirement: Requirement; existing?: EvidenceLink; input: EvidenceInput; reviewed: boolean };
-export function RequirementEvidence({ job, locale, onChanged, focusRequirement }: {
-  job: string; locale: Locale; onChanged?: () => void; focusRequirement?: string | null;
+export function RequirementEvidence({ job, locale, onChanged, focusRequirement, readOnly = false }: {
+  job: string; locale: Locale; onChanged?: () => void; focusRequirement?: string | null; readOnly?: boolean;
 }) {
   const c = copy[locale];
   const [data, setData] = useState<EvidenceSnapshot | null>(null);
@@ -90,7 +90,7 @@ export function RequirementEvidence({ job, locale, onChanged, focusRequirement }
             c[reason as keyof typeof c] ?? reason).join(" · ")}</p>}
           {link.gap && <p>{c.gap} · <bdi>{link.gap}</bdi></p>}
           {link.next_action && <p>{c.next_action} · <bdi>{link.next_action}</bdi></p>}
-          <div className="flex flex-wrap gap-2">
+          {!readOnly && <div className="flex flex-wrap gap-2">
             {!req && data?.requirements.length ? <label>{c.reassign}
               <select className={selection} value={replacement[link.id] ?? ""} onChange={(e) =>
                 setReplacement({ ...replacement, [link.id]: e.target.value })}>
@@ -107,7 +107,7 @@ export function RequirementEvidence({ job, locale, onChanged, focusRequirement }
               <Button variant="destructive" disabled={busy} onClick={() => void mutate(() => removeEvidence(job, link), "removed")}>{c.confirm}</Button>
               <Button variant="ghost" onClick={() => { setRemoveId(null); restore(); }}>{c.cancel}</Button>
             </>}
-          </div>
+          </div>}
         </div>;
   }
   const orphans = data?.links.filter((link) => !data.requirements.some((item) => item.id === link.requirement_id)) ?? [];
@@ -123,13 +123,13 @@ export function RequirementEvidence({ job, locale, onChanged, focusRequirement }
         <h4 id={`evidence-requirement-${req.id}`} tabIndex={-1} className="font-medium"><bdi>{req.label}</bdi></h4>
         {!links.length && <p>{c.unknown}</p>}
         {links.map((link) => linkView(link, req))}
-        <Button variant="outline" disabled={busy} onClick={() => start(req)}>{c.add} · <bdi>{req.label}</bdi></Button>
+        {!readOnly && <Button variant="outline" disabled={busy} onClick={() => start(req)}>{c.add} · <bdi>{req.label}</bdi></Button>}
       </article>;
     })}
     {orphans.length > 0 && <section><h4>{c.previous}</h4>{orphans.map((link) => <article key={link.id}>
       <p><bdi>{link.requirement_label}</bdi></p>{linkView(link)}
     </article>)}</section>}
-    {edit && <form aria-label={c.form} className="grid min-w-0 gap-2 rounded border p-3"
+    {!readOnly && edit && <form aria-label={c.form} className="grid min-w-0 gap-2 rounded border p-3"
       onSubmit={(e) => { e.preventDefault(); void mutate(() => writeEvidence(job, edit.input, edit.existing, edit.reviewed), "saved"); }}>
       <h4>{c.form} · <bdi>{edit.requirement.label}</bdi></h4>
       <label>{c.source_label}<input ref={field} className={selection + " block w-full"} required dir="auto" value={edit.input.source_label} onChange={(e) => change("source_label",e.target.value)} /></label>

@@ -40,6 +40,8 @@ import {
   type JobsViewPreferences,
 } from "@/components/jobs-table";
 import { useAccount } from "@/lib/account";
+import { demoCopyFor } from "@/lib/demo-copy";
+import { useDemoMode } from "@/lib/use-demo-mode";
 import { useExperience } from "@/lib/use-experience";
 import {
   DEFAULT_JOB_SORT,
@@ -295,6 +297,8 @@ export function JobsWorkbench({
   const routePath = localePath(locale, basePath ?? pathname);
   const searchParams = useSearchParams();
   const account = useAccount();
+  const demoMode = useDemoMode();
+  const readOnly = demoMode !== "regular";
   const experience = useExperience();
 
   const searchString = searchParams?.toString() ?? "";
@@ -437,7 +441,7 @@ export function JobsWorkbench({
   const profileGate: ProfileReadiness = profileState.id === openJobId ? profileState.value : "loading";
 
   React.useEffect(() => {
-    if (!openJobId) return;
+    if (!openJobId || readOnly) return;
     const id = openJobId;
     const version = ++profileReadVersion.current;
     const request = new AbortController();
@@ -451,7 +455,7 @@ export function JobsWorkbench({
       request.abort();
       if (profileReadController.current === request) profileReadController.current = null;
     };
-  }, [openJobId, profileRetry]);
+  }, [openJobId, profileRetry, readOnly]);
 
   const cancelScore = React.useCallback(() => {
     const request = scoreControllerRef.current;
@@ -603,6 +607,7 @@ export function JobsWorkbench({
   }, [openJobId, effectiveFilter, reloadToken, replaceParams, locale]);
 
   React.useEffect(() => {
+    if (readOnly) return;
     let cancelled = false;
     const controller = new AbortController();
     listSavedViews({ signal: controller.signal })
@@ -625,7 +630,7 @@ export function JobsWorkbench({
       cancelled = true;
       controller.abort();
     };
-  }, [savedViewsListToken]);
+  }, [savedViewsListToken, readOnly]);
 
   React.useEffect(
     () => () => {
@@ -866,7 +871,7 @@ export function JobsWorkbench({
   }
 
   async function runAction(action: JobAction, target: JobSelection) {
-    if (mutation.current) return;
+    if (readOnly || mutation.current) return;
     mutation.current = true;
     const id = target.kind === "ids" && target.ids.length === 1 ? target.ids[0] : null;
     const index = pageData?.items.findIndex((job) => job.id === id) ?? -1;
@@ -1034,6 +1039,17 @@ export function JobsWorkbench({
     setParam("q", value || null);
   }
 
+  const modeNotice = demoMode === "demo" ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+      <p>{demoCopyFor(locale, "demo.jobs.readOnly")}</p>
+      <Button asChild className="min-h-11">
+        <a href="https://hireex.ai/#setup">{demoCopyFor(locale, "demo.links.install")}</a>
+      </Button>
+    </div>
+  ) : demoMode === "unknown" ? (
+    <p role="status" className="text-sm">{demoCopyFor(locale, "demo.jobs.unknown")}</p>
+  ) : null;
+
   const statusMessage =
     actionStatus || actionError ? (
       <p
@@ -1088,11 +1104,12 @@ export function JobsWorkbench({
       locale={locale}
       user={account.user}
       accountStatus={account.status}
+      showPipeline={!readOnly}
       currentPath={localePath(locale, rootPath ?? "/jobs")}
     >
       <section className="shell-page jobs-workbench" ref={listRef} aria-labelledby="jobs-heading">
         <h1 id="jobs-heading">{jobText(locale, JOB_MESSAGE_KEYS.pageTitle)}</h1>
-
+        {modeNotice}
 
         <Tabs value={view} onValueChange={(value) => { if (isJobView(value)) setView(value); }} activationMode="manual" dir={locale === "he" ? "rtl" : "ltr"}>
           <TabsList variant="line" className="jobs-view-switch" aria-label={jobText(locale, JOB_MESSAGE_KEYS.pageTitle)}>
@@ -1230,6 +1247,7 @@ export function JobsWorkbench({
         {ready && pageData && pageData.items.length > 0 ? (
           <>
             <JobsTable
+              readOnly={readOnly}
               ownerId={account.user?.id}
               locale={locale}
               workbench={{
@@ -1240,7 +1258,7 @@ export function JobsWorkbench({
                   noteTrigger.current = trigger;
                   void openNoteEditor(job);
                 },
-                feedback: statusMessage,
+                feedback: modeNotice ?? statusMessage,
               }}
               jobs={pageData.items}
               total={pageData.total}
@@ -1313,7 +1331,7 @@ export function JobsWorkbench({
           </>
         ) : null}
 
-        <section className="jobs-saved" aria-labelledby="saved-views-heading">
+        {!readOnly && <section className="jobs-saved" aria-labelledby="saved-views-heading">
           <h2 id="saved-views-heading">
             {jobText(locale, "applications.savedViews" as Parameters<typeof jobText>[1])}
           </h2>
@@ -1381,7 +1399,7 @@ export function JobsWorkbench({
               {jobText(locale, "applications.saveView" as Parameters<typeof jobText>[1])}
             </Button>
           </form>
-        </section>
+        </section>}
 
         <Dialog
           open={noteJob !== null && noteEditor !== null}
