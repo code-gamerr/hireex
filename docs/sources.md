@@ -12,6 +12,20 @@ Jobicy is a separately admitted bundled adapter, also off by default. It needs n
 
 ### Airtable
 
+To try saving a job without a live feed, use a fresh local workspace. Leave Auto
+and all sources off. This fictional example will stay in your workspace.
+
+1. When **Set up your search** appears, open **Settings → Sources** from the sidebar.
+   Under **Airtable shared view**, paste this single row without a header.
+
+   ```csv
+   5/12/2026,Engineering,Sample Platform Engineer,Example Robotics,Tools,https://robotics.example/jobs/platform/
+   ```
+
+2. Choose **Import from Airtable**. Check that one job was collected.
+3. Open **Jobs**, search for `Platform`, open **Sample Platform Engineer**, and choose **Save**.
+4. Press **Escape**, select **Saved**, and reload. The same job should still appear.
+
 Paste a CSV you have permission to use. Hireex parses the CSV locally without
 contacting Airtable. For live import, paste your own shared view URL and
 configure `AIRTABLE_API_KEY` with read access to the base. A public link
