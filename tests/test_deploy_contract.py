@@ -13,6 +13,7 @@ import importlib.util
 import json
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -211,16 +212,22 @@ def test_dry_run_plans_without_executing_and_apply_requires_the_flag(tmp_path: P
         ]
     )
     assert rc == 0
+    assert not (tmp_path / "state").exists()
 
 
-def test_previous_digest_is_retained_and_health_gates_traffic(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["production", "demo"])
+@pytest.mark.parametrize("interrupted", [False, True], ids=["http-failure", "up-timeout"])
+def test_failed_upgrade_never_starts_an_old_image_on_changed_data(
+    tmp_path: Path, mode: str, interrupted: bool
+) -> None:
     module = _module()
     state_dir = tmp_path / "state"
+    state_file = state_dir / f"{mode}.json"
     recorder = _Recorder()
-    first = _production_env()
+    first = _production_env() if mode == "production" else _demo_env(tmp_path)
 
     module.deploy(
-        "production",
+        mode,
         first,
         state_dir=state_dir,
         apply=True,
@@ -228,7 +235,7 @@ def test_previous_digest_is_retained_and_health_gates_traffic(tmp_path: Path) ->
         verify=lambda url: True,
         ops_preflight=lambda: {"path": "preflight"},
     )
-    state = json.loads((state_dir / "production.json").read_text(encoding="utf-8"))
+    state = json.loads(state_file.read_text(encoding="utf-8"))
     assert state["current_image"] == first["HIREEX_IMAGE"]
     assert state["previous_image"] is None
 
@@ -239,7 +246,7 @@ def test_previous_digest_is_retained_and_health_gates_traffic(tmp_path: Path) ->
 
     second = {**first, "HIREEX_IMAGE": f"ghcr.io/example/hireex@{NEXT_DIGEST}"}
     module.deploy(
-        "production",
+        mode,
         second,
         state_dir=state_dir,
         apply=True,
@@ -247,30 +254,134 @@ def test_previous_digest_is_retained_and_health_gates_traffic(tmp_path: Path) ->
         verify=lambda url: True,
         ops_preflight=lambda: {"path": "preflight"},
     )
-    state = json.loads((state_dir / "production.json").read_text(encoding="utf-8"))
+    state = json.loads(state_file.read_text(encoding="utf-8"))
     assert state["current_image"] == second["HIREEX_IMAGE"]
     assert state["previous_image"] == first["HIREEX_IMAGE"]
 
     failing = _Recorder()
     third = {**first, "HIREEX_IMAGE": f"ghcr.io/example/hireex@sha256:{'d' * 64}"}
 
-    def only_previous_is_healthy(url: str) -> bool:
-        return bool(failing.images()) and failing.images()[-1] == second["HIREEX_IMAGE"]
+    def run(command: list[str], *, env: dict[str, str]) -> str:
+        failing.run(command, env=env)
+        on_disk = json.loads(state_file.read_text())
+        if "pull" in command:
+            assert on_disk == state
+        else:
+            # Once up runs, the candidate can write data even if Compose times out.
+            assert on_disk["pending_upgrade"] == third["HIREEX_IMAGE"]
+            if interrupted:
+                raise subprocess.TimeoutExpired(command, timeout=600)
+        return ""
 
-    with pytest.raises(module.DeployError, match="rolled back"):
+    error = subprocess.TimeoutExpired if interrupted else module.DeployError
+    with pytest.raises(error) as failure:
         module.deploy(
-            "production",
+            mode,
             third,
             state_dir=state_dir,
             apply=True,
-            run=failing.run,
-            verify=only_previous_is_healthy,
+            run=run,
+            verify=lambda url: False,
+            ops_preflight=lambda: {"path": "third-preflight"},
+        )
+    assert failing.subcommands() == ["pull", "up"]
+    assert failing.images() == [third["HIREEX_IMAGE"]] * 2
+    failed = json.loads(state_file.read_text(encoding="utf-8"))
+    for key in ("current_image", "previous_image", "history"):
+        assert failed[key] == state[key]
+    assert failed["pending_upgrade"] == third["HIREEX_IMAGE"]
+    if not interrupted:
+        assert "traffic" in str(failure.value) and "compatible" in str(failure.value)
+        assert "never switched" not in str(failure.value)
+        assert failed["last_failed_image"] == third["HIREEX_IMAGE"]
+        assert failed["ops_preflight"] == {"path": "third-preflight"}
+    assert stat.S_IMODE(state_file.stat().st_mode) == 0o600
+    assert JWT_SECRET not in state_file.read_text() + str(failure.value)
+
+    # The operator restores compatible data first (R8). Only an explicit
+    # rollback may start the last verified image, never the older first one.
+    recovery = _Recorder()
+    module.deploy(
+        mode,
+        second,
+        state_dir=state_dir,
+        apply=True,
+        rollback=True,
+        run=recovery.run,
+        verify=lambda url: True,
+        ops_preflight=lambda: {"path": "recovery-preflight"},
+    )
+    assert recovery.images() == [second["HIREEX_IMAGE"]] * 2
+    restored = json.loads(state_file.read_text())
+    assert restored["current_image"] == second["HIREEX_IMAGE"]
+    assert restored["rolled_back_from"] == third["HIREEX_IMAGE"]
+    assert restored["ops_preflight"] == {"path": "recovery-preflight"}
+    assert "pending_upgrade" not in restored
+
+
+def test_preflight_or_pull_failure_keeps_state_and_failed_marker_write_blocks_up(
+    tmp_path: Path,
+) -> None:
+    module = _module()
+    env = _demo_env(tmp_path)
+    recorder = _Recorder()
+    state_dir = tmp_path / "state"
+
+    def reject() -> dict[str, str]:
+        raise module.DeployError("preflight refused")
+
+    def fail_pull(command: list[str], *, env: dict[str, str]) -> str:
+        recorder.run(command, env=env)
+        raise module.DeployError("pull failed")
+
+    with pytest.raises(module.DeployError, match="preflight refused"):
+        module.deploy(
+            "demo", env, state_dir=state_dir, apply=True, run=recorder.run, ops_preflight=reject,
+        )
+    assert recorder.calls == [] and not state_dir.exists()
+    with pytest.raises(module.DeployError, match="pull failed"):
+        module.deploy(
+            "demo", env, state_dir=state_dir, apply=True, run=fail_pull,
             ops_preflight=lambda: {"path": "preflight"},
         )
-    assert second["HIREEX_IMAGE"] in failing.images()
-    state = json.loads((state_dir / "production.json").read_text(encoding="utf-8"))
-    assert state["current_image"] == second["HIREEX_IMAGE"]
-    assert state["last_failed_image"] == third["HIREEX_IMAGE"]
+    assert recorder.subcommands() == ["pull"] and not state_dir.exists()
+    state_dir.write_text("occupied")
+    with pytest.raises(module.DeployError, match="pending upgrade"):
+        module.deploy(
+            "demo", env, state_dir=state_dir, apply=True, run=recorder.run,
+            verify=lambda url: True, ops_preflight=lambda: {"path": "preflight"},
+        )
+    assert recorder.subcommands() == ["pull", "pull"]
+    assert state_dir.read_text() == "occupied"
+
+
+def test_failed_first_apply_records_attempt_without_inventing_a_rollback(tmp_path: Path) -> None:
+    module = _module()
+    env = _demo_env(tmp_path)
+    recorder = _Recorder()
+    with pytest.raises(module.DeployError, match="health check failed"):
+        module.deploy(
+            "demo", env, state_dir=tmp_path, apply=True, run=recorder.run,
+            verify=lambda url: False, ops_preflight=lambda: {"path": "preflight"},
+        )
+    state = json.loads((tmp_path / "demo.json").read_text())
+    assert state["last_failed_image"] == env["HIREEX_IMAGE"]
+    assert not state.get("current_image") and not state.get("history")
+    with pytest.raises(module.DeployError, match="previous"):
+        module.deploy("demo", env, state_dir=tmp_path, apply=True, rollback=True, run=recorder.run)
+    assert recorder.subcommands() == ["pull", "up"]
+
+
+def test_rollback_refuses_an_unpinned_record_before_running_compose(tmp_path: Path) -> None:
+    module = _module()
+    recorder = _Recorder()
+    (tmp_path / "production.json").write_text(json.dumps({"previous_image": "example:latest"}))
+    with pytest.raises(module.DeployError, match="digest"):
+        module.deploy(
+            "production", _production_env(), state_dir=tmp_path, apply=True, rollback=True,
+            run=recorder.run, verify=lambda url: True, ops_preflight=lambda: {"path": "preflight"},
+        )
+    assert recorder.calls == []
 
 
 def test_explicit_rollback_uses_the_previous_digest(tmp_path: Path) -> None:
@@ -291,6 +402,19 @@ def test_explicit_rollback_uses_the_previous_digest(tmp_path: Path) -> None:
             ops_preflight=lambda: {"path": "preflight"},
         )
 
+    failed_rollback = _Recorder()
+    with pytest.raises(module.DeployError, match="compatible"):
+        module.deploy(
+            "production", second, state_dir=state_dir, apply=True, rollback=True,
+            run=failed_rollback.run, verify=lambda url: False,
+            ops_preflight=lambda: {"path": "preflight"},
+        )
+    assert failed_rollback.images() == [first["HIREEX_IMAGE"]] * 2
+    failed = json.loads((state_dir / "production.json").read_text())
+    assert failed["last_failed_image"] == first["HIREEX_IMAGE"]
+    assert failed["current_image"] == second["HIREEX_IMAGE"]
+    assert "pending_upgrade" not in failed
+
     rollback = _Recorder()
     result = module.deploy(
         "production",
@@ -303,7 +427,7 @@ def test_explicit_rollback_uses_the_previous_digest(tmp_path: Path) -> None:
         ops_preflight=lambda: {"path": "preflight"},
     )
     assert result.applied is True
-    assert rollback.images() and all(image == first["HIREEX_IMAGE"] for image in rollback.images())
+    assert rollback.images() == [first["HIREEX_IMAGE"]] * 2
     state = json.loads((state_dir / "production.json").read_text(encoding="utf-8"))
     assert state["current_image"] == first["HIREEX_IMAGE"]
 
