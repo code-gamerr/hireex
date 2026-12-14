@@ -9,19 +9,20 @@ The wrapper is deliberately conservative:
 * It plans every command and executes nothing unless ``--apply`` is passed.
 * Before an apply it records the target path of the existing ops inventory and
   runs its read-only preflight, unless that step is explicitly skipped.
-* It keeps the previous image digest in a private state file so rollback needs
-  no history from Git or the registry.
+* It keeps verified image digests and failed attempts in private deployment
+  state. Both apply and explicit rollback pull from the registry.
 * The composition starts Caddy only after the Hireex container is healthy, the
-  wrapper waits for readiness, then verifies ``/api/healthz`` from the public
-  address. A failed verification rolls back to the recorded previous digest.
+  wrapper waits for readiness, then verifies the configured health URL.
+  A failed check leaves recovery to the operator. Before explicit rollback,
+  preserve the failed state and restore compatible data (release plan R8).
 
 No secret value is printed, written to the state file, or placed in a command
 line. The env file must be mode 0600 and is read, never echoed.
 
 Usage:
-    scripts/deploy_hireex.py --mode production --env-file /srv/hireex/production.env
-    scripts/deploy_hireex.py --mode demo --env-file /srv/hireex/demo.env --apply
-    scripts/deploy_hireex.py --mode production --env-file ... --rollback --apply
+    python3 scripts/deploy_hireex.py --mode production --env-file /srv/hireex/production.env
+    python3 scripts/deploy_hireex.py --mode demo --env-file /srv/hireex/demo.env --apply
+    python3 scripts/deploy_hireex.py --mode production --env-file ... --rollback --apply
 """
 
 from __future__ import annotations
@@ -396,12 +397,18 @@ def deploy(
     state_path_dir = Path(state_dir).expanduser()
     state = _load_state(state_path_dir, mode)
 
+    # A failed upgrade can leave the candidate serving traffic. The recorded
+    # current image is still the last verified one, one step newer than previous.
+    pending_upgrade = state.get("pending_upgrade")
+    recovery_image = state.get("current_image" if pending_upgrade else "previous_image")
     if rollback:
-        if not state.get("previous_image"):
+        if not recovery_image:
             raise DeployError(
                 "no previous release recorded for this mode; nothing to roll back"
             )
-        target_image = str(state["previous_image"])
+        if not isinstance(recovery_image, str) or not DIGEST_RE.fullmatch(recovery_image):
+            raise DeployError("recorded recovery image must be pinned by digest")
+        target_image = recovery_image
     else:
         target_image = release.image
 
@@ -420,7 +427,7 @@ def deploy(
     result = DeploymentResult(
         mode=mode,
         image=target_image,
-        previous_image=state.get("previous_image"),
+        previous_image=recovery_image,
         health_url=release.health_url,
         commands=commands,
         dry_run=not apply,
@@ -430,36 +437,31 @@ def deploy(
 
     preflight = (ops_preflight or _default_ops_preflight)()
     run_env = _run_environment(env, release, target_image)
-    for command in commands:
-        run(command, env=run_env)
+    pull, up = commands
+    run(pull, env=run_env)
+
+    # Compose up can start the candidate and then fail or time out. Leave a
+    # durable recovery target even if this process never returns from up.
+    attempt = state.copy() or {"mode": mode, "domain": release.domain}
+    if not rollback:
+        attempt["pending_upgrade"] = target_image
+        try:
+            _save_state(state_path_dir, mode, attempt)
+        except OSError as exc:
+            raise DeployError("cannot record pending upgrade before Compose up") from exc
+    run(up, env=run_env)
 
     if not verify(release.health_url):
-        live_image = state.get("current_image") or state.get("previous_image")
-        if not rollback and live_image and live_image != target_image:
-            rollback_env = _run_environment(env, release, str(live_image))
-            run(commands[1], env=rollback_env)
-            restored = verify(release.health_url)
-            _save_state(
-                state_path_dir,
-                mode,
-                {
-                    **state,
-                    "mode": mode,
-                    "domain": release.domain,
-                    "current_image": live_image,
-                    "last_failed_image": target_image,
-                    "ops_preflight": preflight,
-                },
-            )
-            if not restored:
-                raise DeployError(
-                    "health check failed after upgrade and the previous release did not "
-                    "recover; the previous digest is still recorded, investigate by hand"
-                )
-            raise DeployError(
-                f"health check failed after upgrade; rolled back to {live_image}"
-            )
-        raise DeployError("health check failed; traffic was never switched to the new release")
+        # Compose may already have changed the database or private files.
+        # Preserve the verified history and leave the failed volume untouched.
+        attempt["last_failed_image"] = target_image
+        attempt["ops_preflight"] = preflight
+        _save_state(state_path_dir, mode, attempt)
+        raise DeployError(
+            "health check failed after Compose up. The attempted image may be serving traffic. "
+            "Check the running image, preserve the failed state and restore compatible data "
+            "before explicit rollback (release plan R8)."
+        )
 
     current_image = state.get("current_image")
     if rollback:
@@ -468,7 +470,7 @@ def deploy(
             "domain": release.domain,
             "current_image": target_image,
             "previous_image": None,
-            "rolled_back_from": current_image,
+            "rolled_back_from": pending_upgrade or current_image,
             "last_failed_image": state.get("last_failed_image"),
             "ops_preflight": preflight,
         }
@@ -543,7 +545,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--rollback",
         action="store_true",
-        help="re-apply the previously recorded digest (requires --apply)",
+        help="use the recovery digest after restoring compatible data (requires --apply)",
     )
     parser.add_argument(
         "--skip-ops-preflight",

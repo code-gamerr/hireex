@@ -151,7 +151,8 @@ Procedure:
    (mode `0600`) from the release digests. The wrapper requires the demo's auth
    settings and seed directory and rejects provider and payment credentials.
 2. Run the wrapper without `--apply` and record the printed plan.
-3. Run `scripts/deploy_hireex.py --mode demo --env-file <file> --apply`.
+3. Run `python3 scripts/deploy_hireex.py --mode demo --env-file <file> --apply`.
+   If verification fails, follow [R8](#r8--rollback) before starting an older image.
 4. Verify: isolated project name, isolated volume, no shared network with
    production, loopback-only origin behind the existing edge, `/api/healthz`
    ready, TLS at the edge, and demo mutations disabled.
@@ -209,7 +210,7 @@ Procedure:
 2. Run the wrapper without `--apply` and record its validated plan. Confirm the
    host's required ops inventory helper is available; that preflight actually
    runs during apply, and its result is kept in the deployment state.
-3. Apply: `scripts/deploy_hireex.py --mode production --env-file <file> --apply`.
+3. Run `python3 scripts/deploy_hireex.py --mode production --env-file <file> --apply`.
    The wrapper performs Compose pull/up with a health wait, then verifies the
    configured public health URL and records a successful release. Caddy depends
    on application health; this is not an atomic external-edge traffic switch.
@@ -227,10 +228,10 @@ Procedure:
    - logs free of secrets and connection strings.
 
 **Gate R6:** health gate passed, off-box checks recorded, rollback digest
-and compatible backup recorded, owner sign-off on the change window. The
-wrapper can retry the previously recorded image after a failed post-up health
-verification; it does not restore data or promise recovery from every Compose
-command failure. Prove schema/file compatibility before relying on that retry.
+and compatible backup recorded, owner sign-off on the change window. Failed
+HTTP verification after Compose up records the attempt and exits without
+starting another image. The candidate may already be serving traffic and may
+have changed the volume. Follow [R8](#r8--rollback) before recovery.
 
 ## R7 — Publication gate (owner approval)
 
@@ -285,15 +286,27 @@ the application is stopped. Never delete a user's volume as a shortcut.
 
 ### Production / demo compositions
 
-1. Complete the same stopped-app backup/compatibility procedure before invoking
-   the wrapper. Then run `scripts/deploy_hireex.py --mode <production-or-demo>
-   --env-file <file> --rollback --apply` with the actual selected mode.
-2. The wrapper re-applies the recorded previous digest, waits for readiness, and
-   verifies the configured health URL. It restores no database or private files.
-   If the previous release also fails health, it reports that explicitly instead
-   of claiming success.
-3. Keep the failed release's logs and the recorded digest for the incident
-   record.
+1. Confirm the last operation finished. Check the actual container, image,
+   volume and public response. A timeout can leave the candidate running.
+   Stop the app and retain the failed volume, image
+   identity, private logs and deployment state separately.
+2. Match the recovery digest to the verified backup. After a successful
+   upgrade, explicit rollback selects `previous_image`. After a forward pull
+   succeeds, the wrapper saves `pending_upgrade` before Compose up. The marker
+   identifies an attempt whose outcome needs verification. It survives an
+   interruption and clears on verified success. While present, rollback selects
+   `current_image`, the last verified digest. An initial failed install has no
+   such target. Failed HTTP checks also record `last_failed_image`.
+   For older wrappers or uncertain state, reconcile the actual digest with
+   the pre-change record before choosing any command.
+3. Restore the matching stopped database and private files, including secrets,
+   to a separate volume. Verify its checksums and the effective Compose volume
+   binding before running `python3 scripts/deploy_hireex.py --mode <production-or-demo>
+   --env-file <file> --rollback --apply` for the selected mode. The wrapper
+   pulls the image and checks readiness. The operator supplies compatible data.
+4. Verify the recovered build, representative data and HTTPS route off-box.
+   If rollback itself fails, preserve the new evidence and reconcile again
+   before another attempt.
 
 ### Data
 
