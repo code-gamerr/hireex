@@ -227,6 +227,7 @@ class PackSubscriptions:
                 result = await IngestService(self.store).ingest(
                     user, postings, IngestRun(attempt), transaction=session
                 )
+                job_counts.failed_jobs += result.invalid
                 managed_jobs.update(
                     item.posting_id for item in result.postings if item.newly_collected
                 )

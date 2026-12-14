@@ -2,30 +2,40 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db import session_scope
+from app.db import close_database, configure_database, session_scope
 from app.main import create_app
 from app.pack_subscription import PackSubscription, PackSubscriptionConfig
-from app.services.actions import get_state, record_action, record_note
+from app.services.actions import get_history, get_state, record_action, record_note
 from app.services.discovery import source_requests
+from app.services.ingest import IngestRun, _normalize
 from app.services.pack_downloads import PackUnavailable
-from app.services.pack_jobs import fetch_job_postings
+from app.services.pack_jobs import JobImportCounts, fetch_job_postings
 from app.services.pack_subscriptions import PackSubscriptions
 from app.settings_store import SettingsPatch, SettingsStore, UserSettings
+from app.tables.discovery import RunPostingRow, start_run
+from app.tables.jobs import UPSERT_SQL, _posting_values
+from domain.jobs import dedup_key, identity_text
 from domain.packs.format import JobEntry
+from domain.sources import RawPosting
 from test_discovery import _new_user
 from test_discovery import discovery_database as discovery_database
 from test_identity_db import postgres_database as postgres_database
 from test_pack_index import EU_URL, INDEX_URL, NA_URL, Transport, pack, signed_index
 from test_pack_jobs import Origin, _pointer, _postings
+from test_sources import FakeClock, FakeWeb, make_registry
 
 NOW = datetime(2026, 12, 12, 9, tzinfo=UTC)
 URL = "/api/settings/pack-subscription"
@@ -570,3 +580,190 @@ async def test_first_confirmation_rechecks_publisher_before_importing(
         reloaded = (await client.post(f"{URL}/refresh")).json()
         assert reloaded["pending_publisher_key"] == next_key.public_key().public_bytes_raw().hex()
         assert reloaded["pending_preview_id"] != preview["pending_preview_id"]
+
+
+def _ashby_entries() -> list[JobEntry]:
+    return [
+        _pointer().model_copy(
+            update={"adapter": "ashby", "url": f"https://jobs.ashbyhq.com/Synthetic-Labs/{role}"}
+        )
+        for role in ("B", "A")
+    ]
+
+
+async def _ashby_jobs(entries: list[JobEntry]) -> tuple[list[RawPosting], JobImportCounts]:
+    web = FakeWeb()
+    web.route("https://api.ashbyhq.com/robots.txt", "User-agent: *\nAllow: /\n")
+    web.route(
+        "https://api.ashbyhq.com/posting-api/job-board/Synthetic-Labs?includeCompensation=true",
+        {
+            "jobs": [
+                {
+                    "isListed": True,
+                    "title": "Synthetic Engineer",
+                    "jobUrl": entry.url,
+                    "location": "Synthetic City",
+                    "workplaceType": "Remote",
+                    "descriptionPlain": f"Operate synthetic services for team {entry.url[-1]}.",
+                }
+                for entry in _ashby_entries()
+            ]
+        },
+    )
+    return await fetch_job_postings(
+        entries, registry_factory=lambda: make_registry(web, FakeClock())
+    )
+
+
+async def test_ashby_identity_without_id_tracks_the_job_link() -> None:
+    entries = _ashby_entries()
+    (b, a), counts = await _ashby_jobs(entries)
+    assert counts.failed_jobs == 0 and [b.url, a.url] == [entry.url for entry in entries]
+    assert a.source_job_id is b.source_job_id is None
+
+    def key(raw: RawPosting) -> str:
+        return dedup_key(_normalize(raw, IngestRun(NOW)))
+
+    assert key(a) != key(b)
+    assert key(a) == key(replace(a, title="New title", location=None, url=a.url + "?utm_source=x"))
+    assert key(a) != key(replace(a, company=a.company.lower()))
+    assert key(a) != key(replace(a, url=a.url.lower()))
+    for parameter in ("jobId", "opaque"):
+        assert key(replace(a, url=f"{a.url}?{parameter}=1")) != key(
+            replace(a, url=f"{a.url}?{parameter}=2")
+        )
+    assert key(replace(a, source_job_id="123")) == key(replace(b, source_job_id="123"))
+
+
+async def _legacy_ashby(session: AsyncSession, raw: RawPosting) -> tuple[UUID, str]:
+    # Reproduce the shipped fallback independently of the current dedup_key.
+    posting = _normalize(raw, IngestRun(raw.collected_at))
+    parts = (posting.source, posting.company, posting.title, posting.location, posting.work_type)
+    old_key = sha256("\x1f".join(map(identity_text, parts)).encode()).hexdigest()
+    values = _posting_values(posting) | {"dedup_key": old_key}
+    return (await session.execute(UPSERT_SQL, values)).scalar_one(), old_key
+
+
+def _ashby_pack() -> Transport:
+    key = Ed25519PrivateKey.generate()
+    packs = {EU_URL: pack(key, "eu", [entry.model_dump() for entry in _ashby_entries()])}
+    return Transport(signed_index(key, packs), packs)
+
+
+async def test_ashby_concurrent_replay_preserves_saved_job_and_ownership(
+    discovery_database: str, tmp_path: Path
+) -> None:
+    owner, other = await _new_user(), await _new_user()
+    await close_database()
+    configure_database(discovery_database, runtime_role="hireex_app")
+    (b, a), _ = await _ashby_jobs(_ashby_entries())
+    old = replace(
+        a,
+        description="Original synthetic team A.",
+        collected_at=a.collected_at - timedelta(days=1),
+        attribution="Original synthetic feed",
+    )
+    async with session_scope(user_id=owner) as session:
+        a_id, a_key = await _legacy_ashby(session, old)
+        run = await start_run(session, owner, now=old.collected_at)
+        session.add(
+            RunPostingRow(
+                user_id=owner, run_id=run.id, posting_id=a_id, observed_at=old.collected_at
+            )
+        )
+        await record_action(session, user_id=owner, posting_id=a_id, action="saved")
+        await record_note(session, user_id=owner, posting_id=a_id, note="Team A only")
+        history = await get_history(session, user_id=owner, posting_id=a_id)
+        assert len(history.events) == 2
+
+    # Race the first import of B, then replay in opposing orders. No sleeps.
+    ready = asyncio.Barrier(2)
+
+    async def read_jobs(entries: list[JobEntry]) -> tuple[list[RawPosting], JobImportCounts]:
+        rows, counts = await _ashby_jobs(entries)
+        if await ready.wait():
+            rows.reverse()
+        return rows, counts
+
+    service = PackSubscriptions(
+        SettingsStore(tmp_path), download=_ashby_pack(), read_jobs=read_jobs, clock=lambda: NOW
+    )
+    users = (owner, other)
+    for user in users:
+        await service.configure(user, config())
+    async with asyncio.timeout(20):
+        first = await asyncio.gather(*(import_first_pack(service, user) for user in users))
+        again = await asyncio.gather(*(service.refresh(user) for user in users))
+    assert first == again
+    assert all(result.last_error is None and result.last_success_at == NOW for result in first)
+    rows = await _postings(owner)
+    assert len(rows) == 2
+    by_url = {row.url: row for row in rows}
+    saved, new = by_url[a.url], by_url[b.url]
+    assert (saved.id, saved.dedup_key, saved.first_seen_at) == (a_id, a_key, old.collected_at)
+    assert saved.attribution == old.attribution and saved.description == a.description
+    assert new.id != a_id and new.first_seen_at == b.collected_at
+    assert new.description == b.description
+    assert saved.last_seen_at == new.last_seen_at == NOW
+    assert saved.source_job_id is new.source_job_id is None
+    assert [job for result in first for job in result.managed_job_ids] == [new.id]
+    for user, result in zip(users, first, strict=True):
+        await service.remove(user, keep_imported=False)
+        async with session_scope(user_id=user) as session:
+            state = await get_state(session, user_id=user, posting_id=a_id)
+            events = await get_history(session, user_id=user, posting_id=a_id)
+            memberships = (
+                await session.execute(
+                    select(
+                        RunPostingRow.run_id, RunPostingRow.posting_id, RunPostingRow.observed_at
+                    )
+                )
+            ).all()
+            assert not state.archived
+            if user == owner:
+                assert state.action == "saved" and state.note == "Team A only"
+                assert events == history
+                assert memberships == [(run.id, a_id, old.collected_at)]
+            else:
+                assert state.action == "open" and state.note is None
+                assert not events.events and not memberships
+            b_state = await get_state(session, user_id=user, posting_id=new.id)
+            assert b_state.archived == bool(result.managed_job_ids)
+            assert b_state.action == "open" and b_state.note is None
+            observations = await session.execute(
+                text("""
+                    SELECT DISTINCT posting_id, canonical_url, observation->>'source'
+                    FROM posting_observations
+                """)
+            )
+            assert set(observations) == {(a_id, a.url, a.url), (new.id, b.url, b.url)}
+
+
+async def test_ashby_ambiguous_history_is_held_without_dropping_other_jobs(
+    discovery_database: str, tmp_path: Path
+) -> None:
+    user = await _new_user()
+    (b, a), _ = await _ashby_jobs(_ashby_entries())
+    old = replace(a, collected_at=a.collected_at - timedelta(days=1))
+    async with session_scope(user_id=user) as session:
+        one, _ = await _legacy_ashby(session, old)
+        two, _ = await _legacy_ashby(
+            session, replace(old, title="Previous title", url=old.url + "?utm_campaign=past")
+        )
+        assert one != two
+    service = PackSubscriptions(
+        SettingsStore(tmp_path), download=_ashby_pack(), read_jobs=_ashby_jobs, clock=lambda: NOW
+    )
+    await service.configure(user, config())
+    result = await import_first_pack(service, user)
+    assert result.last_error == "Some job postings could not be verified."
+    rows = await _postings(user)
+    assert len(rows) == 3
+    assert {r.id for r in rows if r.last_seen_at == old.collected_at} == {one, two}
+    new = next(r for r in rows if r.url == b.url)
+    assert result.managed_job_ids == [new.id]
+    async with session_scope(user_id=user) as session:
+        observed = await session.scalars(
+            text("SELECT DISTINCT posting_id FROM posting_observations")
+        )
+        assert list(observed) == [new.id]

@@ -5,10 +5,8 @@ is deliberately strict: it rejects insecure or malformed URLs, too-short
 descriptions, impossible salary ranges, unsupported work types, malformed
 currency and timezone-less dates instead of storing a half-valid row. The work
 type stays ``None`` when the source does not state one; no mode is invented. The
-identity used for deduplication is derived only from canonical source, source
-job id, company and title text, so presentation-only differences (Unicode
-compatibility forms, case and whitespace) and sparse later observations of
-mutable location or work mode cannot create a second copy. It is never random.
+identity used for deduplication prefers a source job id. Without one, Ashby
+uses the board and posting URL. Other sources keep their descriptive key.
 
 ``UserJobState`` is the per-user pivot over a canonical posting: one of the
 declared actions plus an archive flag that is independent of that action. It
@@ -21,12 +19,15 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Mapping
+from contextlib import suppress
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+
+from domain.job_card import public_link
 
 JobAction = Literal["open", "saved", "applied", "interview", "offer", "rejected", "skipped"]
 WorkType = Literal["onsite", "hybrid", "remote"]
@@ -332,13 +333,22 @@ def normalize_posting(input: Mapping[str, object]) -> JobPosting:
     return JobPosting.model_validate(dict(input))
 
 
+def ashby_url_key(board: str, url: str) -> str:
+    """Keep path and board case. Remove only recognized tracking parameters."""
+    # Keep unfamiliar query parameters intact. They could identify a different role.
+    with suppress(ValueError):
+        url = public_link(url)
+    return hashlib.sha256(f"ashby:url:v1\0{board}\0{url}".encode()).hexdigest()
+
+
 def dedup_key(posting: JobPosting) -> str:
     """A stable identity for a posting across duplicate ingestion.
 
     Stable-id branch: when a source job id is present it is the primary
     discriminator, so only source and that id participate. Sparse observations
     and title/company corrections therefore remain the same canonical posting.
-    No-id branch: without a source job id, source, company, title, location and
+    Without an id, Ashby distinguishes same-title roles by board and URL.
+    For other no-id postings, source, company, title, location and
     work mode all participate so distinct no-id postings do not collapse
     together. Presentation-only differences are removed with NFKC, casefolding
     and whitespace collapsing.
@@ -350,6 +360,8 @@ def dedup_key(posting: JobPosting) -> str:
             identity_text(posting.source),
             identity_text(posting.source_job_id),
         )
+    elif posting.source == "ashby":
+        return ashby_url_key(posting.company, posting.url)
     else:
         parts = (
             identity_text(posting.source),
