@@ -406,6 +406,29 @@ describe("jobs page", () => {
     expect(calls.undo[0]).toEqual({ token: "undo-token" });
   });
 
+  it.each([
+    ["en", "Dismiss", "Check the current status"],
+    ["ru", "Скрыть", "Проверьте текущий статус"],
+    ["he", "הסתרה", "בדקו את המצב הנוכחי"],
+  ] as const)("returns focus to Save after dismissing a localized failure in %s", async (locale, dismiss, guidance) => {
+    const calls = installFetch({ actionStatus: 503, actionResult: { detail: "fixture_unavailable" } });
+    const user = userEvent.setup();
+    render(<JobsPage locale={locale} />);
+    const actions = await screen.findByTestId("job-actions-j-1");
+    const save = actions.querySelector<HTMLButtonElement>('[data-quick-action="saved"]')!;
+    await user.click(save);
+
+    const error = await screen.findByTestId("jobs-action-error");
+    expect(error).toHaveAttribute("role", "alert");
+    expect.soft(error).toHaveTextContent(guidance);
+    expect.soft(error).not.toHaveTextContent("fixture_unavailable");
+    expect(save).toHaveAttribute("aria-pressed", "false");
+    await user.click(within(error).getByRole("button", { name: dismiss }));
+    expect(screen.queryByTestId("jobs-action-error")).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+    expect(calls.actions).toEqual([{ action: "saved", selection: { kind: "ids", ids: ["j-1"] } }]);
+  });
+
   it("shows visible conflicts and errors instead of fake success", async () => {
     const calls = installFetch({ actionStatus: 500 });
     const user = userEvent.setup();
