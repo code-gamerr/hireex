@@ -6,8 +6,6 @@ on:
 
 permissions:
   contents: read
-  checks: read
-  packages: write
 
 concurrency:
   group: release-image-${{ github.event.release.tag_name }}
@@ -17,6 +15,10 @@ jobs:
   image:
     name: Publish ${{ github.event.release.tag_name }} to GHCR
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
