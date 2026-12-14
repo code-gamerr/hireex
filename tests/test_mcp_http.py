@@ -1,4 +1,4 @@
-"""Loopback MCP tools against the real app over ASGI transport.
+"""Loopback MCP tools against the real app, plus an isolated ASGI review fixture.
 
 TDD for the production MCP path: the app under test is a real
 :func:`app.main.create_app` built with local single-user settings, the model
@@ -11,10 +11,12 @@ error, never a faked "ready".
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import threading
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -24,6 +26,16 @@ import mcp.__main__ as mcp_main
 import mcp.tools as tools
 import pytest
 from mcp.client import AppApiError, HireexApiClient, validate_api_url
+from mcp.remote_review import (
+    MAX_BODY_BYTES,
+    METADATA_PATH,
+    REVIEW_PATH,
+    REVIEW_SCOPE,
+    ReviewPage,
+    VerifiedGrant,
+    create_review_app,
+)
+from mcp.review_protocol import handle_review_stdio
 from mcp.server import create_server, run_stdio
 from mcp.tools import McpContext, ToolError
 
@@ -32,6 +44,7 @@ from app.db import session_scope
 from app.main import create_app
 from app.settings_store import OnboardingPatch, SettingsPatch, SettingsStore, UserSettings
 from app.tables.identity import get_or_create_owner
+from domain.job_query import JobFilter
 from domain.llm import LlmSettingsPatch, LlmSettingsStore
 from domain.sources.registry import AdapterEntry, register_adapter, unregister_adapter
 from test_identity_db import identity_database as identity_database
@@ -1117,3 +1130,403 @@ async def test_selected_run_rejects_unscoped_or_mislabeled_server_pages(wrong_sc
         assert caught.value.code == "results_unavailable"
     finally:
         await client.close()
+
+
+# Isolated ASGI component. This fixture never starts a listener or opens an app database.
+_ORIGIN = "https://review.example.test"
+_ISSUER = "https://identity.example.test"
+_MODERN = "2026-07-28"
+_VERSION = "io.modelcontextprotocol/protocolVersion"
+_CAPS = "io.modelcontextprotocol/clientCapabilities"
+
+
+class _SyntheticReview:
+    def __init__(self) -> None:
+        self.grants = {
+            key: VerifiedGrant(
+                user_id=UUID(int=i), issuer=_ISSUER, audience=_ORIGIN + REVIEW_PATH,
+                expires_at=datetime.now(UTC) + timedelta(minutes=2), revoked=False,
+                scopes=frozenset({REVIEW_SCOPE}), review_consent_for=UUID(int=i),
+            )
+            for i, key in enumerate(("alpha", "bravo"), 1)
+        }
+        self.checks = 0
+        self.reads: list[tuple[UUID, JobFilter]] = []
+        self.app = create_review_app(
+            origin=_ORIGIN, issuer=_ISSUER, verify=self.verify, read_page=self.read
+        )
+
+    async def verify(self, token: str) -> VerifiedGrant | None:
+        self.checks += 1
+        if token == "offline":
+            raise RuntimeError("private-verifier-details")
+        return self.grants.get(token)
+
+    async def read(self, user_id: UUID, query: JobFilter) -> ReviewPage:
+        self.reads.append((user_id, query))
+        await asyncio.sleep(0)
+        if query.q == "reader-error":
+            raise ToolError("private-reader-code", "private-reader-details")
+        row = {
+            "id": f"job-{user_id.int}", "title": "Engineer", "company": "Synthetic",
+            "work_type": "remote", "source": "fixture", "action": "open", "archived": False,
+            "collected_at": "2026-12-01T09:00:00Z", "description": "private-description",
+            "url": f"https://jobs.example.test/role/{user_id.int}",
+            "profile": "private-profile", "notes": "private-note", "user_id": str(user_id),
+        }
+        if query.q in ("wrong-row", "wrong-page"):
+            row["title"] = query.q  # Satisfy the text filter so only owner checks can reject it.
+        if query.q == "wrong-row":
+            row["user_id"] = str(UUID(int=2))
+        owner = UUID(int=2) if query.q == "wrong-page" else user_id
+        rows = [row]
+        if query.q == "mixed":
+            # A foreign fourth row must invalidate the count too, even outside the three cards.
+            rows = [{**row, "title": "Mixed engineer", "id": f"role-{i}"} for i in range(4)]
+            rows[-1]["user_id"] = str(UUID(int=2))
+        return ReviewPage(owner, {"items": rows, "page": 1, "page_size": 50, "total": len(rows)})
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url=_ORIGIN)
+
+
+def _remote_call(
+    method: str = "tools/call",
+    *,
+    token: str = "alpha",
+    name: str = tools.REVIEW_TOOL,
+    version: str = _MODERN,
+    **arguments: object,
+) -> dict[str, Any]:
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Authorization": f"Bearer {token}",
+        "MCP-Protocol-Version": version,
+        "Mcp-Method": method,
+    }
+    params: dict[str, Any] = {"_meta": {_VERSION: version, _CAPS: {}}}
+    if method == "tools/call":
+        headers["Mcp-Name"] = name
+        params.update(name=name, arguments=arguments)
+    return {
+        "headers": headers,
+        "json": {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    }
+
+
+async def test_remote_review_requires_a_live_grant_and_publishes_resource_metadata() -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        metadata = await client.get(METADATA_PATH)
+        assert metadata.json() == {
+            "resource": _ORIGIN + REVIEW_PATH, "authorization_servers": [_ISSUER],
+            "scopes_supported": ["jobs:review"], "bearer_methods_supported": ["header"],
+        }
+        for method in ("server/discover", "tools/list", "tools/call"):
+            request = _remote_call(method)
+            del request["headers"]["Authorization"]
+            request["headers"]["Cookie"] = "__Host-hireex_session=alpha"
+            response = await client.post(REVIEW_PATH, **request)
+            assert response.status_code == 401
+            assert response.headers["cache-control"] == "no-store"
+            challenge = response.headers["www-authenticate"]
+            assert f'resource_metadata="{_ORIGIN}{METADATA_PATH}"' in challenge
+            assert 'scope="jobs:review"' in challenge
+        assert fixture.checks == 0
+        assert (await client.post(REVIEW_PATH, **_remote_call(token="unknown"))).status_code == 401
+        for method in ("GET", "DELETE"):
+            response = await client.request(method, REVIEW_PATH)
+            assert response.status_code == 405 and response.headers["allow"] == "POST"
+        for path in ("/mcp", "/mcp/demo", "/api/jobs", "/api/privacy/export"):
+            assert (await client.post(path)).status_code == 404
+    assert not fixture.reads
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        ({"audience": _ORIGIN}, 401),
+        ({"issuer": "https://other.example.test"}, 401),
+        ({"expires_at": datetime(2000, 1, 1, tzinfo=UTC)}, 401),
+        ({"revoked": True}, 401),
+        ({"scopes": frozenset({"jobs:write"})}, 403),
+        ({"review_consent_for": None}, 403),
+        ({"review_consent_for": UUID(int=2)}, 403),
+    ],
+)
+async def test_remote_review_rechecks_access_on_each_request(
+    changes: dict[str, Any], status: int
+) -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        assert (await client.post(REVIEW_PATH, **_remote_call())).status_code == 200
+        fixture.grants["alpha"] = fixture.grants["alpha"].model_copy(update=changes)
+        request = _remote_call()
+        request["json"]["params"]["_meta"]["consent"] = True
+        response = await client.post(REVIEW_PATH, **request)
+        assert response.status_code == status
+        if "scopes" in changes:
+            assert 'error="insufficient_scope"' in response.headers["www-authenticate"]
+        assert len(fixture.reads) == 1 and fixture.checks == 2
+
+
+async def test_remote_review_isolated_inline_calls_and_bounded_projection() -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        requests = []
+        for token in ("alpha", "bravo"):
+            req = _remote_call(token=token, q="Engineer", company="Synthetic", work_type="remote")
+            req["headers"].update({"Origin": _ORIGIN, "Mcp-Session-Id": "same"})
+            req["json"]["params"]["_meta"]["user_id"] = "ignored"
+            requests.append(client.post(REVIEW_PATH, **req))
+        responses = await asyncio.gather(*requests)
+    assert {uid.int for uid, _ in fixture.reads} == {1, 2}
+    for _, query in fixture.reads:
+        assert query.q == "Engineer" and query.company_exact == "Synthetic"
+        assert (query.action, query.archived, query.page, query.page_size) == ("open", False, 1, 50)
+    for i, response in enumerate(responses, 1):
+        assert response.status_code == 200 and "mcp-session-id" not in response.headers
+        assert "private-" not in response.text and str(UUID(int=i)) not in response.text
+        result = response.json()["result"]
+        assert result["resultType"] == "complete" and result["isError"] is False
+        brief = result["structuredContent"]
+        assert json.loads(result["content"][0]["text"]) == brief
+        assert [row["url"] for row in brief["items"]] == [f"https://jobs.example.test/role/{i}"]
+        assert brief["next_action"] == {"kind": "verify_location", "job_id": f"job-{i}"}
+
+
+async def test_remote_review_negotiates_only_modern_requests() -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        discovery = await client.post(REVIEW_PATH, **_remote_call("server/discover"))
+        assert discovery.json()["result"]["supportedVersions"] == [_MODERN]
+        listing = await client.post(REVIEW_PATH, **_remote_call("tools/list"))
+        tool, = listing.json()["result"]["tools"]
+        assert tool["name"] == tools.REVIEW_TOOL and tool["annotations"]["readOnlyHint"]
+        for method in ("server/discover", "tools/list", "tools/call"):
+            mismatch = await client.post(REVIEW_PATH, **_remote_call(method, version="2099-01-01"))
+            assert mismatch.status_code == 400
+            assert mismatch.json()["error"]["code"] == -32022
+            assert mismatch.json()["error"]["data"] == {
+                "requested": "2099-01-01", "supported": [_MODERN],
+            }
+        legacy = await client.post(REVIEW_PATH, **_remote_call("initialize"))
+        assert legacy.status_code == 404 and legacy.json()["error"]["code"] == -32601
+        for field in (_CAPS, _VERSION):
+            bad = _remote_call()
+            del bad["json"]["params"]["_meta"][field]
+            incomplete = await client.post(REVIEW_PATH, **bad)
+            assert incomplete.status_code == 400 and incomplete.json()["error"]["code"] == -32602
+        assert not fixture.reads
+        encoded = _remote_call()
+        name = base64.b64encode(tools.REVIEW_TOOL.encode()).decode()
+        encoded["headers"]["Mcp-Name"] = f"=?base64?{name}?="
+        assert (await client.post(REVIEW_PATH, **encoded)).status_code == 200
+    assert len(fixture.reads) == 1
+
+
+@pytest.mark.parametrize(
+    ("header", "value", "status"),
+    [
+        ("Origin", "https://other.example.test", 403),
+        ("Origin", "null", 403),
+        ("Host", "other.example.test", 403),
+        ("Authorization", "Basic alpha", 401),
+        ("Authorization", "Bearer alpha, Bearer bravo", 400),
+        ("Accept", "application/json", 406),
+        ("Accept", "application/json;q=0, text/event-stream", 406),
+        ("Content-Length", str(MAX_BODY_BYTES + 1), 413),
+        ("Content-Type", "text/plain", 415),
+        ("Mcp-Method", None, 400),
+        ("Mcp-Method", "tools/list", 400),
+        ("Mcp-Name", None, 400),
+        ("Mcp-Name", "extract_cv", 400),
+        ("Mcp-Name", "=?base64?*?=", 400),
+        ("MCP-Protocol-Version", None, 400),
+        ("MCP-Protocol-Version", "1999-01-01", 400),
+    ],
+)
+async def test_remote_review_transport_refusals(
+    header: str, value: str | None, status: int
+) -> None:
+    fixture = _SyntheticReview()
+    req = _remote_call()
+    if value is None:
+        del req["headers"][header]
+    else:
+        req["headers"][header] = value
+    async with fixture.client() as client:
+        response = await client.post(REVIEW_PATH, **req)
+        assert response.status_code == status and response.headers["cache-control"] == "no-store"
+        if status == 400 and header == "Authorization":
+            assert 'error="invalid_request"' in response.headers["www-authenticate"]
+            assert fixture.checks == 0
+        elif status == 400:
+            assert response.json()["error"]["code"] == -32020
+    assert not fixture.reads
+
+
+async def test_remote_review_rejects_ambiguous_or_oversized_messages() -> None:
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b" " * MAX_BODY_BYTES
+        yield b"x"
+
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        req = _remote_call()
+        headers = {**req["headers"], "Content-Type": "application/json"}
+        for data in (b"[{}]", b"{}", b"\xff", b'{"id":1,"id":2}', b'{"id":NaN}'):
+            response = await client.post(REVIEW_PATH, headers=headers, content=data)
+            assert response.status_code == 400 and "id" not in response.json()
+        oversized = await client.post(REVIEW_PATH, headers=headers, content=chunks())
+        assert oversized.status_code == 413
+        assert (await client.post(REVIEW_PATH + "?q=1", **req)).status_code == 400
+        for key in ("Authorization", "Mcp-Name", "Mcp-Method", "MCP-Protocol-Version"):
+            duplicated = [*headers.items(), (key.lower(), headers[key])]
+            checks = fixture.checks
+            reply = await client.post(REVIEW_PATH, headers=duplicated, json=req["json"])
+            assert reply.status_code == 400
+            if key == "Authorization":
+                assert 'error="invalid_request"' in reply.headers["www-authenticate"]
+                assert fixture.checks == checks
+    assert not fixture.reads
+
+
+async def test_remote_review_never_dispatches_setup_or_accepts_client_identity() -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        for tool in tools.TOOL_DEFINITIONS:
+            if tool["name"] == tools.REVIEW_TOOL:
+                continue
+            req = _remote_call(name=tool["name"], confirm_remote_cv=True)
+            response = await client.post(REVIEW_PATH, **req)
+            assert response.status_code == 400 and response.json()["error"]["code"] == -32602
+        for field in ("user_id", "profile", "cv", "path", "confirm_remote_cv", "consent"):
+            req = _remote_call(**{field: "private-value"})
+            response = await client.post(REVIEW_PATH, **req)
+            assert response.json()["result"]["isError"] and "private-value" not in response.text
+    assert not fixture.reads
+
+
+async def test_remote_review_refuses_misbound_pages_and_hides_failures(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fixture = _SyntheticReview()
+    async with fixture.client() as client:
+        caplog.set_level("DEBUG")
+        offline = await client.post(REVIEW_PATH, **_remote_call(token="offline"))
+        assert offline.status_code == 503 and "private-" not in offline.text
+        for args in (
+            {"q": "wrong-page"}, {"q": "wrong-row"}, {"q": "reader-error"},
+            {"company": "private-company"}, {"q": "private-query"}, {"q": "mixed"},
+        ):
+            reply = await client.post(REVIEW_PATH, **_remote_call(**args))
+            assert reply.json()["result"]["isError"]
+            assert "private-" not in reply.text and "job-1" not in reply.text
+    assert "private-" not in caplog.text and "alpha" not in caplog.text
+
+
+async def test_remote_review_not_mounted_on_hireex_apps(tmp_path: Path) -> None:
+    from test_demo_mcp import _default_settings, _demo_settings
+
+    settings = Settings(data_dir=tmp_path / "local")
+    for config, endpoint in (
+        (settings, "http://localhost"),
+        (_default_settings(tmp_path), "https://hireex.ai"),
+        (_demo_settings(tmp_path), "https://demo.hireex.ai"),
+    ):
+        app = create_app(config, require_web=False)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=endpoint
+        ) as client:
+            assert (await client.post(REVIEW_PATH, **_remote_call())).status_code == 404
+            assert (await client.get(METADATA_PATH)).status_code == 404
+
+
+def test_remote_review_requires_explicit_https_trust_configuration() -> None:
+    fixture = _SyntheticReview()
+    for origin, issuer in (
+        ("http://review.example.test", _ISSUER),
+        ("https://review.example.test/subpath", _ISSUER),
+        (_ORIGIN, "https://user@identity.example.test"),
+        (_ORIGIN, "https://identity.example.test?query=1"),
+        (_ORIGIN, "https://identity.example.test#fragment"),
+        (_ORIGIN, "http://identity.example.test"),
+    ):
+        with pytest.raises(ValueError):
+            create_review_app(
+                origin=origin, issuer=issuer, verify=fixture.verify, read_page=fixture.read
+            )
+
+
+async def test_remote_review_ipv6_origin_and_pre_auth_metadata() -> None:
+    # Documentation-only IPv6 address. The ASGI transport never resolves it.
+    origin = "https://[2001:db8::7]:9443"
+    fixture = _SyntheticReview()
+    fixture.grants["alpha"] = fixture.grants["alpha"].model_copy(
+        update={"audience": origin + REVIEW_PATH}
+    )
+    app = create_review_app(
+        origin=origin, issuer=_ISSUER, verify=fixture.verify, read_page=fixture.read
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=origin
+    ) as client:
+        metadata = await client.get(METADATA_PATH, headers={"Origin": origin})
+        assert metadata.status_code == 200 and metadata.json()["resource"] == origin + REVIEW_PATH
+        assert metadata.headers["cache-control"] == "no-store"
+        denied = await client.post(REVIEW_PATH)
+        assert denied.status_code == 401
+        assert f'resource_metadata="{origin}{METADATA_PATH}"' in denied.headers["www-authenticate"]
+        for invalid in ("https://[2001:db8::7]", "https://[2001:db8::8]:9443"):
+            headers = {"Origin": invalid}
+            assert (await client.get(METADATA_PATH, headers=headers)).status_code == 403
+            assert (await client.post(REVIEW_PATH, headers=headers)).status_code == 403
+        assert fixture.checks == 0 and not fixture.reads
+        request = _remote_call()
+        request["headers"]["Origin"] = origin
+        assert (await client.post(REVIEW_PATH, **request)).status_code == 200
+        # The other synthetic grant is for the original DNS resource.
+        other = await client.post(REVIEW_PATH, **_remote_call(token="bravo"))
+        assert other.status_code == 401 and len(fixture.reads) == 1
+
+
+async def test_remote_review_omits_unreadable_error_ids_and_rejects_notifications() -> None:
+    fixture = _SyntheticReview()
+    context = McpContext(review_only=True)
+    async with fixture.client() as client:
+        req = _remote_call()
+        headers = {**req["headers"], "Content-Type": "application/json"}
+        malformed = await client.post(REVIEW_PATH, headers=headers, content=b'{"id":0,')
+        assert malformed.status_code == 400 and malformed.json()["error"]["code"] == -32700
+        assert "id" not in malformed.json()
+
+        del req["json"]["id"]
+        for fields in ({}, {"id": None}, {"id": False}, {"id": 0.5}, {"id": []}, {"id": {}}):
+            message = {**req["json"], **fields}
+            response = await client.post(REVIEW_PATH, headers=headers, json=message)
+            assert response.status_code == 400
+            stdio = await handle_review_stdio(context, message)
+            for error in (response.json(), stdio):
+                assert error and error["error"]["code"] == -32600 and "id" not in error
+
+        notification = _remote_call("notifications/cancelled")
+        del notification["json"]["id"]
+        rejected = await client.post(REVIEW_PATH, **notification)
+        assert rejected.status_code == 400 and "id" not in rejected.json()
+        assert await handle_review_stdio(context, notification["json"]) is None
+    assert not fixture.reads
+
+
+@pytest.mark.parametrize("identifier", [0, "", 17, "review-5"])
+async def test_remote_review_preserves_valid_ids_on_malformed_rpc(identifier: int | str) -> None:
+    fixture = _SyntheticReview()
+    request = _remote_call()
+    request["json"].update(id=identifier, jsonrpc="1.0")
+    async with fixture.client() as client:
+        response = await client.post(REVIEW_PATH, **request)
+    assert response.status_code == 400 and not fixture.reads
+    stdio = await handle_review_stdio(McpContext(review_only=True), request["json"])
+    for error in (response.json(), stdio):
+        assert error and error["error"]["code"] == -32600
+        assert error["id"] == identifier and type(error["id"]) is type(identifier)
