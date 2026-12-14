@@ -1,96 +1,29 @@
-# LLM Prefilter Usage Guide
+# Filter jobs in Hireex Lite
 
-The LLM prefilter automatically identifies irrelevant job postings and routes them to a separate `filtered_jobs` table, keeping only relevant jobs in the main `job_listings` table.
+[Русский](../ru/guides/prefilter-usage.md)
 
-## Quick Start
+You can collect and filter jobs without a model. Filters change which postings
+you see. They leave the collected postings in place.
 
-### 1. Job Search with Prefiltering
+1. Configure one source and [run a search](../getting-started.md#3-run-one-search).
+2. Open **Jobs**, narrow the list by title or company and choose **Save** on a
+   posting you want to revisit.
+3. For [personal match scores](../score-explained.md), save a profile and
+   [configure a model](../model-keys.md). Clear both score limits to include
+   jobs that have not been scored yet.
 
-```bash
-# Enable prefiltering during job ingestion
-python -m flows.ingest "Python Developer" "Remote" greenhouse 50 --prefilter --prefilter-threshold 0.45
+## Filter a list through the API
 
-# Use custom threshold (0.0 = filter everything, 1.0 = filter nothing)
-python -m flows.ingest "Data Engineer" "San Francisco" lever 25 --prefilter --prefilter-threshold 0.6
-```
+Use [`GET /api/jobs`](../../app/routes/jobs.py) with these [filters](../../domain/job_query.py).
 
-**What happens:**
-- Jobs with relevance score ≥ threshold → saved to `job_listings` 
-- Jobs with relevance score < threshold → saved to `filtered_jobs`
-- Prefilter reasoning stored in `ai_model_reasoning` field
-- Raw prefilter data stored in `raw_payload["prefilter"]`
+| Parameter | Effect |
+|---|---|
+| `q` | Search the title or company name |
+| `role`, `company`, `location` | Match text in the corresponding field |
+| `source` | Match an exact source identifier |
+| `min_score`, `max_score` | Match your adjusted score within the specified range, endpoints included |
 
-### 2. Autonomous Filtering of Existing Jobs
+The list also respects the companies you blocked in Settings.
 
-```bash
-# Sweep existing jobs and filter irrelevant ones
-python -m flows.prefilter sweep --threshold 0.45 --limit 500 --dry-run
-
-# Actually move jobs (remove --dry-run)
-python -m flows.prefilter sweep --threshold 0.45 --limit 500 --days-back 30
-
-# Process in smaller batches
-python -m flows.prefilter sweep --threshold 0.5 --batch-size 10 --limit 100
-```
-
-**What happens:**
-- Loads unprocessed jobs from `job_listings` table
-- Applies LLM prefiltering to each job
-- Jobs below threshold: moved from `job_listings` → `filtered_jobs`
-- Jobs above threshold: updated with prefilter metadata, stay in `job_listings`
-
-## Configuration
-
-### Enable by Default (config/settings.toml)
-```toml
-[prefilter]
-enabled = true
-threshold = 0.45
-timeout = 90
-concurrent = 4
-```
-
-### Optional Stoplist (disabled by default)
-```toml
-[prefilter]
-use_stoplist = true
-stoplist_path = "config/job_filter.toml"
-```
-
-## Database Tables
-
-- **`job_listings`**: Relevant jobs (score ≥ threshold)
-- **`filtered_jobs`**: Irrelevant jobs (score < threshold)
-- Both tables have identical schema
-- Duplicate detection works across both tables
-
-## Examples
-
-```bash
-# High-precision filtering (fewer false positives)
-python -m flows.ingest "AI Engineer" "Remote" greenhouse 50 --prefilter --prefilter-threshold 0.7
-
-# Broad filtering (more aggressive)
-python -m flows.ingest "Software Engineer" "NYC" lever 50 --prefilter --prefilter-threshold 0.3
-
-# Dry run to see what would be filtered
-python -m flows.prefilter sweep --dry-run --limit 50
-
-# Clean up last week's jobs
-python -m flows.prefilter sweep --days-back 7 --threshold 0.5
-```
-
-## Monitoring
-
-Check prefilter results:
-```sql
--- Count jobs by table
-SELECT 'relevant' as type, COUNT(*) FROM job_listings
-UNION ALL
-SELECT 'filtered' as type, COUNT(*) FROM filtered_jobs;
-
--- View prefilter reasoning
-SELECT role_title, ai_model_reasoning 
-FROM job_listings 
-WHERE ai_model_reasoning LIKE '%[prefilter]%';
-```
+**Historical note.** The ingestion prefilter described here at `4d05509`
+belongs to an older pipeline. The [Lite image](../../Dockerfile) excludes it.
