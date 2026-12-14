@@ -1,7 +1,11 @@
-# HireEx — public Compose bundle.
-# Pulls prebuilt images from GHCR; no source checkout, no toolchain.
-# Usage: copy this file from the repository root, then run
-#   docker compose -f compose.public.yml up -d --pull always
+# Legacy multi-container configuration, retained for reference.
+# For a new local install, use install.sh for the released Lite image or
+# compose.lite.yml for a source build. See the installation instructions at
+# https://github.com/sipyourdrink-ltd/hireex#one-line-install
+#
+# This file requires access to the private hireex-api image, a source checkout
+# for web/Dockerfile, and POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB.
+# Keep these volumes separate from Lite. Neither install method migrates them.
 
 # Shared logging policy — caps json-file logs at 30 MiB / service so a runaway
 # log loop cannot fill the host disk.

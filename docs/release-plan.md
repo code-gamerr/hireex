@@ -218,8 +218,10 @@ Procedure:
    - HTTPS and certificate chain on the public hostname;
    - `/api/healthz` ready through the edge;
    - one authenticated session and one API call;
-   - tenant isolation: a second account cannot read the first account's jobs,
-     export, or notifications;
+   - [account isolation](multi-tenancy.md) with two ordinary test accounts.
+     Both can see the same shared posting. Save it and add a synthetic note
+     in the first account. Verify the second sees only its own actions,
+     notes, scores, export and notifications.
    - admin chrome hidden for non-admins;
    - no payment route answers (`/api/billing/*` and `/api/pricing` return 404);
    - logs free of secrets and connection strings.
