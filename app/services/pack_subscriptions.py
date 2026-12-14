@@ -236,7 +236,7 @@ class PackSubscriptions:
                     **_CLEAR_PREVIEW,
                     "last_attempt_at": attempt,
                     "last_success_at": self.clock(),
-                    "last_error": "Some job origins could not be reached."
+                    "last_error": "Some job postings could not be verified."
                     if job_counts.failed_jobs
                     else None,
                     "managed_boards": managed,
