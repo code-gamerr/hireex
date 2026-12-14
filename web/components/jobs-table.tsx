@@ -69,6 +69,7 @@ export type JobsViewPreferences = {
 };
 
 export interface JobsTableProps {
+  readOnly?: boolean;
   publicCheck?: import("@/lib/jobs-api").PublicJobCard | null;
   ownerId?: string;
   locale: Locale;
@@ -546,6 +547,7 @@ function JobReason({ job, locale, filter, openMatch, virtual }: {
 
 export function JobsTable(props: JobsTableProps) {
   const {
+    readOnly = false,
     locale,
     jobs,
     total,
@@ -637,7 +639,7 @@ export function JobsTable(props: JobsTableProps) {
   const selected = new Set(allMatchingToken ? [...selection, ...pageIds] : selection);
   const allVisibleSelected = jobs.length > 0 && jobs.every((job) => selected.has(job.id));
   const someVisibleSelected = pageIds.some((id) => selected.has(id));
-  const showSelectAllMatching = allVisibleSelected && total > jobs.length && !allMatchingToken;
+  const showSelectAllMatching = !readOnly && allVisibleSelected && total > jobs.length && !allMatchingToken;
   const activeRowIndex = Math.min(Math.max(0, activeIndex), Math.max(0, jobs.length - 1));
 
   const virtualize = jobs.length > VIRTUAL_THRESHOLD;
@@ -758,6 +760,7 @@ export function JobsTable(props: JobsTableProps) {
   }
 
   function toggleRow(id: string) {
+    if (readOnly) return;
     if (selected.has(id)) {
       onSelectionChange([...selected].filter((value) => value !== id));
       return;
@@ -799,6 +802,7 @@ export function JobsTable(props: JobsTableProps) {
   }
 
   function extendSelection(from: number, target: number) {
+    if (readOnly) return;
     if (anchorIndexRef.current === null) {
       anchorIndexRef.current = from;
       anchorBaseRef.current = [...selected];
@@ -938,7 +942,7 @@ export function JobsTable(props: JobsTableProps) {
     : { kind: "ids", ids: [...selection] };
 
   const bulkBar =
-    selection.length > 0 || allMatchingToken ? (
+    !readOnly && (selection.length > 0 || allMatchingToken) ? (
       <div data-testid="bulk-bar" className="flex flex-wrap items-center gap-2">
         <span>
           {jobText(locale, JOB_MESSAGE_KEYS.bulkSelected, {
@@ -998,6 +1002,7 @@ export function JobsTable(props: JobsTableProps) {
   );
 
   const actionCell = (job: JobPostingDTO) => {
+    if (readOnly) return null;
     const saved = job.action === "saved";
     const menuLabel = jobText(locale, JOB_MESSAGE_KEYS.columnsActions);
     const saveLabel = saved ? labels.saved : jobText(locale, JOB_MESSAGE_KEYS.actionSaved);
@@ -1087,6 +1092,7 @@ export function JobsTable(props: JobsTableProps) {
   };
 
   function rowSelectionCheckbox(job: JobPostingDTO) {
+    if (readOnly) return null;
     return (
       <label
         data-touch-target="44"
@@ -1217,10 +1223,14 @@ export function JobsTable(props: JobsTableProps) {
     const visible = effectiveColumns(preferences);
     return {
       columnSizing: { select: 48, ...effectiveWidths(preferences), actions: ACTIONS_WIDTH },
-      columnVisibility: Object.fromEntries(DEFAULT_JOB_COLUMNS.map((column) => [column, visible.includes(column)])),
+      columnVisibility: {
+        ...Object.fromEntries(DEFAULT_JOB_COLUMNS.map((column) => [column, visible.includes(column)])),
+        select: !readOnly,
+        actions: !readOnly,
+      },
       columnOrder: ["select", ...visible, "actions"],
     };
-  }, [preferences]);
+  }, [preferences, readOnly]);
   const gridTable = useTable({
     features: dataGridFeatures,
     data: jobs,
@@ -1231,7 +1241,7 @@ export function JobsTable(props: JobsTableProps) {
     manualPagination: true,
     rowCount: total,
     autoResetPageIndex: false,
-    enableRowSelection: true,
+    enableRowSelection: !readOnly,
     enableMultiSort: false,
     state: { ...gridPreferences, sorting: gridSorting, rowSelection: gridSelection },
     onRowSelectionChange: (updater) => {
@@ -1261,7 +1271,8 @@ export function JobsTable(props: JobsTableProps) {
   if (jobs.length === 0) {
     content = emptyState;
   } else if (presentation === "table") {
-    const gridMinWidth = 48 + columns.reduce((sum, column) => sum + widths[column], 0) + ACTIONS_WIDTH;
+    const gridMinWidth = columns.reduce((sum, column) => sum + widths[column], 0) + (readOnly ? 0 : 48 + ACTIONS_WIDTH);
+    const columnCount = gridTable.getVisibleLeafColumns().length;
     const visibleRows = gridTable.getRowModel().rows.slice(gridWindow.start, gridWindow.end);
     content = (
       <div data-testid="jobs-table" data-presentation="table" data-density={preferences.density}
@@ -1324,7 +1335,7 @@ export function JobsTable(props: JobsTableProps) {
                 </DataGridTableHead>
                 <DataGridTableBody>
                   {virtualize && gridWindow.topSpacer > 0 ? (
-                    <tr aria-hidden="true"><td colSpan={columns.length + 2} style={{ height: gridWindow.topSpacer }} /></tr>
+                    <tr aria-hidden="true"><td colSpan={columnCount} style={{ height: gridWindow.topSpacer }} /></tr>
                   ) : null}
                   {visibleRows.map((row, offset) => {
                     const job = row.original, index = gridWindow.start + offset;
@@ -1333,7 +1344,7 @@ export function JobsTable(props: JobsTableProps) {
                         rowProps={{
                           "data-job-id": job.id, "data-row-index": index,
                           tabIndex: index === activeRowIndex ? 0 : -1,
-                          "aria-selected": selected.has(job.id),
+                          "aria-selected": readOnly ? undefined : selected.has(job.id),
                           onClick: (event) => {
                             if (event.currentTarget.contains(event.target as Node) && !(event.target as HTMLElement).closest(INTERACTIVE_SELECTOR)) openJob(job.id);
                           },
@@ -1341,12 +1352,12 @@ export function JobsTable(props: JobsTableProps) {
                         }}>
                         {row.getVisibleCells().map((cell) => {
                           const id = cell.column.id;
-                          const isHeader = id === "role" || id === "select" && !columns.includes("role");
+                          const fallbackHeader = !columns.includes("role") && id === (readOnly ? columns[0] : "select");
                           return (
-                            <DataGridTableBodyRowCell key={cell.id} cell={cell} as={isHeader ? "th" : "td"}>
-                              {id === "select" ? (
-                                <>{!columns.includes("role") ? <span className="sr-only">{job.title}</span> : null}{rowSelectionCheckbox(job)}</>
-                              ) : id === "actions" ? actionCell(job) : isColumn(id) ? cellValue(id, job) : null}
+                            <DataGridTableBodyRowCell key={cell.id} cell={cell} as={id === "role" || fallbackHeader ? "th" : "td"}>
+                              {fallbackHeader && <span className="sr-only">{job.title}</span>}
+                              {id === "select" ? rowSelectionCheckbox(job)
+                                : id === "actions" ? actionCell(job) : isColumn(id) ? cellValue(id, job) : null}
                             </DataGridTableBodyRowCell>
                           );
                         })}
@@ -1354,7 +1365,7 @@ export function JobsTable(props: JobsTableProps) {
                     );
                   })}
                   {virtualize && gridWindow.bottomSpacer > 0 ? (
-                    <tr aria-hidden="true"><td colSpan={columns.length + 2} style={{ height: gridWindow.bottomSpacer }} /></tr>
+                    <tr aria-hidden="true"><td colSpan={columnCount} style={{ height: gridWindow.bottomSpacer }} /></tr>
                   ) : null}
                 </DataGridTableBody>
               </DataGridTableBase>
@@ -1489,6 +1500,7 @@ export function JobsTable(props: JobsTableProps) {
         <div ref={rootRef} tabIndex={-1}>{content}</div>
       </TooltipProvider>
       <JobDrawer
+        readOnly={readOnly}
         originalFilter={props.workbench?.filter}
         ownerId={props.ownerId}
         locale={locale}

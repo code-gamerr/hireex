@@ -6,6 +6,8 @@
     "demo.entry.entering": "Opening the demo…",
     "demo.entry.error": "The demo is unavailable right now. No demo account was created; nothing was changed.",
     "demo.entry.retry": "Try again",
+    "demo.jobs.readOnly": "Read-only demo. Install Hireex to save jobs and add notes.",
+    "demo.jobs.unknown": "We couldn’t check whether you can edit jobs. Reload to try again.",
     "demo.links.home": "Back to home",
     "demo.links.install": "Install for free",
     "demo.links.hint": "Run Hireex locally for free."
@@ -17,6 +19,8 @@
     "demo.entry.entering": "Открываем демо…",
     "demo.entry.error": "Демо сейчас недоступно. Демо-аккаунт не создан; ничего не изменилось.",
     "demo.entry.retry": "Попробовать снова",
+    "demo.jobs.readOnly": "Демо только для просмотра. Установите Hireex, чтобы сохранять вакансии и добавлять заметки.",
+    "demo.jobs.unknown": "Не удалось проверить доступ к редактированию вакансий. Обновите страницу, чтобы повторить попытку.",
     "demo.links.home": "На главную",
     "demo.links.install": "Установить бесплатно",
     "demo.links.hint": "Запустите Hireex у себя локально — бесплатно"
@@ -28,6 +32,8 @@
     "demo.entry.entering": "פותח את הדמו…",
     "demo.entry.error": "הדמו אינו זמין כרגע. לא נוצר חשבון דמו; שום דבר לא השתנה.",
     "demo.entry.retry": "נסו שוב",
+    "demo.jobs.readOnly": "הדמו מיועד לצפייה בלבד. כדי לשמור משרות ולהוסיף הערות, התקינו את Hireex.",
+    "demo.jobs.unknown": "לא ניתן לבדוק אם אפשר לערוך משרות. רעננו את הדף כדי לנסות שוב.",
     "demo.links.home": "לעמוד הבית",
     "demo.links.install": "התקנה בחינם",
     "demo.links.hint": "אפשר להריץ את Hireex במחשב שלכם בחינם."

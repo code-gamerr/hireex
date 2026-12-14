@@ -96,6 +96,7 @@ export type AppShellProps = {
   user: ShellUser | null;
   accountStatus?: AccountStatus;
   demoLanding?: boolean;
+  showPipeline?: boolean;
   currentPath?: string;
   navigate?: (href: string) => void;
   children: ReactNode;
@@ -749,6 +750,7 @@ export function AppShell({
   user,
   accountStatus = "ready",
   demoLanding = false,
+  showPipeline = true,
   currentPath,
   navigate,
   children,
@@ -1037,7 +1039,7 @@ export function AppShell({
             </Link>
           </div>
           <div className="shell-header-pipeline">
-            <PipelinePlayer locale={locale} />
+            {showPipeline && <PipelinePlayer locale={locale} />}
           </div>
           <div className="shell-header-actions">
             <HealthIndicator locale={locale} />

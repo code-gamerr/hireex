@@ -115,6 +115,7 @@ export interface JobEvidence {
 }
 
 export interface JobDrawerProps {
+  readOnly?: boolean;
   publicCheck?: import("@/lib/jobs-api").PublicJobCard | null;
   ownerId?: string;
   originalFilter?: JobFilter;
@@ -468,6 +469,7 @@ export function scoreErrorText(locale: Locale, error: unknown): string {
 }
 
 export function JobDrawer({
+  readOnly = false,
   publicCheck,
   locale,
   originalFilter,
@@ -497,7 +499,7 @@ export function JobDrawer({
   const [evidenceTarget, setEvidenceTarget] = React.useState<string | null>(null);
   const desktop = useDesktopViewport();
   const { mode: experienceMode } = useExperience();
-  const showShortcuts = experienceMode === "power";
+  const showShortcuts = !readOnly && experienceMode === "power";
   const drawerText = (key: keyof (typeof drawerCopy)["en"]) => drawerCopy[locale][key];
   const open = openProp ?? job !== null;
   const displayScore = displayJobScore(details?.score ?? job?.score);
@@ -588,14 +590,14 @@ export function JobDrawer({
         return;
       }
       const action = ACTION_SHORTCUT_BY_KEY[key];
-      if (action) {
+      if (!readOnly && action) {
         event.preventDefault();
         onRowAction(action, job);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, job, busy, nextJobId, previousJobId, onOpenJobChange, onRowAction]);
+  }, [open, job, busy, nextJobId, previousJobId, onOpenJobChange, onRowAction, readOnly]);
 
   return (
     <Dialog
@@ -776,7 +778,7 @@ export function JobDrawer({
                 </div>
               </div>
 
-              {open && !busy && !job.archived && ["open", "saved", "applied", "interview"].includes(job.action) ? (
+              {!readOnly && open && !busy && !job.archived && ["open", "saved", "applied", "interview"].includes(job.action) ? (
                 <div className="jobs-reply">
                   <ReplySuggestion
                     ownerId={ownerId}
@@ -823,7 +825,7 @@ export function JobDrawer({
                   </p>
                 </section>
               ) : null}
-              {onScore || scoreError ? (
+              {!readOnly && (onScore || scoreError) ? (
                 <section
                   ref={profileRegion}
                   tabIndex={-1}
@@ -1010,7 +1012,7 @@ export function JobDrawer({
 
               <TabsContent value="evidence" className="space-y-6">
                 {publicCheck && <PublicJobEvidence card={publicCheck} locale={locale} />}
-                <RequirementEvidence key={JSON.stringify([ownerId, job.id])} job={job.id} locale={locale}
+                <RequirementEvidence key={JSON.stringify([ownerId, job.id])} job={job.id} locale={locale} readOnly={readOnly}
                   onChanged={onEvidenceChanged} focusRequirement={evidenceTarget} />
                 {details && details.evidence.length > 0 && (
                   <section aria-label={drawerText("drawer.scoreEvidence")}>
@@ -1047,7 +1049,7 @@ export function JobDrawer({
                     : jobText(locale, JOB_MESSAGE_KEYS.drawerCopySummaryFailed)}
                 </p>
               ) : null}
-              <div className="flex flex-wrap gap-2">
+              {!readOnly && <div className="flex flex-wrap gap-2">
                 {(["saved", "applied", "skipped"] as const).map((action) => {
                   const shortcut = ACTION_SHORTCUTS[action];
                   return (
@@ -1112,7 +1114,7 @@ export function JobDrawer({
                     <NotebookPen aria-hidden="true" />{jobText(locale, "applications.editNote")}
                   </Button>
                 ) : null}
-              </div>
+              </div>}
               {showShortcuts ? (
               <div
                 data-testid="drawer-shortcuts"

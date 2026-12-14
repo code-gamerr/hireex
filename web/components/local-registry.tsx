@@ -5,7 +5,7 @@ import { type ReactNode, useDeferredValue, useEffect, useId, useMemo, useRef, us
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatNumber, type Locale } from "@/i18n";
-import { getDemoStatus } from "@/lib/demo-client";
+import { useDemoMode } from "@/lib/use-demo-mode";
 import {
   decodeRegistry,
   FICTIONAL_REGISTRY,
@@ -253,20 +253,8 @@ export function SettingsLocalRegistry({ locale, draft, signedPack }: {
   draft: RegistryDraft;
   signedPack: ReactNode;
 }) {
-  const [mode, setMode] = useState<"checking" | "demo" | "local" | "unknown">("checking");
-  useEffect(() => {
-    const controller = new AbortController();
-    const probe = window.location.hostname === "demo.hireex.ai" ? Promise.resolve(true)
-      : getDemoStatus(controller.signal);
-    void probe.then((demo) => {
-      if (!controller.signal.aborted) setMode(demo === true ? "demo" : demo === false ? "local" : "unknown");
-    }).catch(() => {
-      if (!controller.signal.aborted) setMode("unknown");
-    });
-    return () => controller.abort();
-  }, []);
-
+  const mode = useDemoMode();
   if (mode === "demo") return <DemoLocalRegistry locale={locale} />;
-  if (mode === "local") return <><RegistryFile locale={locale} draft={draft} />{signedPack}</>;
+  if (mode === "regular") return <><RegistryFile locale={locale} draft={draft} />{signedPack}</>;
   return <Panel locale={locale}><p role="status" className="text-sm">{copy[locale][mode]}</p></Panel>;
 }
