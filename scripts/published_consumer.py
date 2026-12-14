@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise published Lite releases on disposable, native GitHub-hosted Linux runners."""
 
+import argparse
 import hashlib
 import http.client
 import json
@@ -18,10 +19,9 @@ IMAGE = f"ghcr.io/{PROJECT}-oss"
 PORT = 18080
 
 
-def pins(prefix=""):
-    tag, digest, checksum = (
-        os.environ[prefix + key] for key in ("TAG", "DIGEST", "INSTALLER_SHA256")
-    )
+def pins(prefix="", values=None):
+    values = os.environ if values is None else values
+    tag, digest, checksum = (values[prefix + key] for key in ("TAG", "DIGEST", "INSTALLER_SHA256"))
     if prefix and not any((tag, digest, checksum)):
         return None
     if not (
@@ -31,6 +31,44 @@ def pins(prefix=""):
     ):
         raise SystemExit("Supply a version tag, image index digest and installer SHA-256 together")
     return tag, digest, checksum
+
+
+def read_pins_file(path):
+    """Read only the six reviewed input values; never interpret file contents as code."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        raise SystemExit("Use a regular published-pins JSON file of at most 4096 bytes")
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate pin")
+            result[key] = value
+        return result
+
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    except (ValueError, UnicodeError):
+        raise SystemExit("Invalid published-pins JSON") from None
+    required = {
+        "tag",
+        "digest",
+        "installer_sha256",
+        "previous_tag",
+        "previous_digest",
+        "previous_installer_sha256",
+    }
+    if (
+        not isinstance(document, dict)
+        or set(document) != required
+        or not all(isinstance(value, str) for value in document.values())
+    ):
+        raise SystemExit("Published pins must contain exactly the six string inputs")
+    values = {key.upper(): value for key, value in document.items()}
+    pins(values=values)
+    pins("PREVIOUS_", values=values)
+    return values
 
 
 def docker(*args):
@@ -292,4 +330,9 @@ def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pins-file", help="Reviewed release inputs, used by PR and main checks")
+    arguments = parser.parse_args()
+    if arguments.pins_file:
+        os.environ.update(read_pins_file(arguments.pins_file))
     main()

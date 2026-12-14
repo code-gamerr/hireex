@@ -320,6 +320,20 @@ the application is stopped. Never delete a user's volume as a shortcut.
 
 ## Receipts to keep per release
 
+After the release image is published and its immutable digests and installer
+checksum have been checked, update `.github/published-consumer.json` through a
+reviewed PR. These are inputs awaiting consumer verification, not a success
+receipt. The existing **Published Lite consumer** workflow runs on that PR and
+again on main, using fresh native AMD64 and ARM64 GitHub-hosted runners. It
+downloads the published installer and image instead of building the app checkout.
+The optional three previous-version pins request a real upgrade rehearsal.
+The existing manual workflow inputs remain available.
+
+Keep the successful run URLs with the artifact pins before advertising the new
+installation or promoting it as latest. A passing source build does not replace
+this published-artifact check. Neither the pins file nor its workflow publishes
+images, changes releases, or deploys a service.
+
 - Source SHA and CI run URLs (all jobs).
 - Multi-arch manifest digest and per-platform image IDs/digests.
 - Installer image digest or archive SHA-256.

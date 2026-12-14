@@ -1,6 +1,19 @@
 name: Published Lite consumer
 
 on:
+  pull_request:
+    paths:
+      - ".github/published-consumer.json"
+      - ".github/workflows/published-consumer.yml"
+      - "scripts/published_consumer.py"
+      - "scripts/published_saved_job.cjs"
+  push:
+    branches: [main]
+    paths:
+      - ".github/published-consumer.json"
+      - ".github/workflows/published-consumer.yml"
+      - "scripts/published_consumer.py"
+      - "scripts/published_saved_job.cjs"
   workflow_dispatch:
     inputs:
       tag:
@@ -46,6 +59,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            /.github/published-consumer.json
             /scripts/published_consumer.py
             /scripts/published_saved_job.cjs
           sparse-checkout-cone-mode: false
@@ -75,4 +89,9 @@ jobs:
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
           PREVIOUS_DIGEST: ${{ inputs.previous_digest }}
           PREVIOUS_INSTALLER_SHA256: ${{ inputs.previous_installer_sha256 }}
-        run: python3 -I -u scripts/published_consumer.py | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python3 -I -u scripts/published_consumer.py
+          else
+            python3 -I -u scripts/published_consumer.py --pins-file .github/published-consumer.json
+          fi | tee -a "$GITHUB_STEP_SUMMARY"
