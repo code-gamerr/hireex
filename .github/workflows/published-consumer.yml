@@ -1,0 +1,61 @@
+name: Published Lite consumer
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (vX.Y.Z)
+        required: true
+        type: string
+      digest:
+        description: GHCR image index digest (sha256 followed by a colon and 64 hex digits)
+        required: true
+        type: string
+      installer_sha256:
+        description: Reviewed install.sh SHA-256 (64 hex digits)
+        required: true
+        type: string
+      previous_tag:
+        description: Optional earlier tag for an upgrade rehearsal (supply all three previous pins)
+        type: string
+      previous_digest:
+        description: Earlier GHCR image index digest
+        type: string
+      previous_installer_sha256:
+        description: Earlier install.sh SHA-256
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Published Lite (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: /scripts/published_consumer.py
+          sparse-checkout-cone-mode: false
+      - name: Check anonymous pull, install, restart and recovery
+        shell: bash
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ inputs.digest }}
+          INSTALLER_SHA256: ${{ inputs.installer_sha256 }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+          PREVIOUS_DIGEST: ${{ inputs.previous_digest }}
+          PREVIOUS_INSTALLER_SHA256: ${{ inputs.previous_installer_sha256 }}
+        run: python3 -I -u scripts/published_consumer.py | tee -a "$GITHUB_STEP_SUMMARY"
