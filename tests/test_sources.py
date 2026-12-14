@@ -239,6 +239,7 @@ async def test_robots_disallow_is_terminal_and_other_sources_continue() -> None:
             "jobs": [
                 {
                     "title": "Synthetic Analyst",
+                    "isListed": True,
                     "location": "Synthetic City",
                     "workplaceType": "hybrid",
                     "descriptionPlain": "Analyze synthetic data for a fictional product.",
@@ -544,6 +545,37 @@ async def test_unrepresentable_salary_is_contained_and_later_sources_continue(
     assert report.postings[1].salary_min == Decimal("100000.00")
 
 
+async def test_ashby_only_returns_explicitly_listed_jobs() -> None:
+    def job(key: str, **fields: object) -> dict[str, object]:
+        return {
+            "title": f"Synthetic {key}",
+            "jobUrl": f"https://jobs.ashbyhq.com/Acme/{key}",
+            "descriptionPlain": "Fictional role for board visibility tests.",
+            **fields,
+        }
+
+    web = FakeWeb()
+    web.route(
+        "https://api.ashbyhq.com/posting-api/job-board/Acme?includeCompensation=true",
+        {
+            "jobs": [
+                job("first", isListed=True),
+                job("link-only", isListed=False),
+                job("missing"),
+                job("null", isListed=None),
+                job("string", isListed="true"),
+                job("number", isListed=1),
+                job("last", isListed=True),
+            ]
+        },
+    )
+    async with make_registry(web, FakeClock()) as registry:
+        report = await registry.collect([FetchRequest(source="ashby", slug="Acme")])
+
+    assert report.failures == ()
+    assert [posting.title for posting in report.postings] == ["Synthetic first", "Synthetic last"]
+
+
 async def test_ashby_maps_structured_compensation_only() -> None:
     web = FakeWeb()
     web.route(
@@ -552,6 +584,7 @@ async def test_ashby_maps_structured_compensation_only() -> None:
             "jobs": [
                 {
                     "title": "Synthetic Data Steward",
+                    "isListed": True,
                     "location": "Synthetic City",
                     "workplaceType": "Hybrid",
                     "descriptionPlain": "Curate synthetic datasets for a fictional product.",
@@ -578,6 +611,7 @@ async def test_ashby_maps_structured_compensation_only() -> None:
                 },
                 {
                     "title": "Unstructured Pay",
+                    "isListed": True,
                     "location": "Synthetic City",
                     "workplaceType": "flexible",
                     "descriptionPlain": "Prose salary ranges must not be parsed.",
@@ -622,6 +656,7 @@ async def test_ashby_accepts_official_interval_tokens() -> None:
         jobs.append(
             {
                 "title": f"Synthetic Role {index}",
+                "isListed": True,
                 "location": "Synthetic City",
                 "workplaceType": "remote",
                 "descriptionPlain": "Synthetic role used to verify interval parsing.",
