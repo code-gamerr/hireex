@@ -101,9 +101,12 @@ Inspect or preview a pack before confirming an import. A confirmed import
 reads the selected jobs through the existing source adapters. Each URL must
 match a posting returned by its origin. Hireex saves the origin's text and
 attribution using its regular ingest rules and retains existing job notes and
-status. The command counts refused, expired and other failed reads. Source
+status. The command counts refused and other failed reads. Source
 refusals, robots rules, request limits and per-host delays still apply.
-A partial result or an absent posting in a rolling feed may be inconclusive.
+An absent posting, an unusable row, or a failed board request is inconclusive
+and counts as a failed read. These results do not establish that the individual
+job has expired. Ashby imports include only postings explicitly marked for
+public listing; direct-link-only postings are not imported from its board.
 
 ## Subscribe to an index (experimental)
 

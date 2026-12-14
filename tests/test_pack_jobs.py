@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.db import session_scope
 from app.services.actions import get_state, record_action, record_note
-from app.services.pack_jobs import import_jobs, job_request
+from app.services.pack_jobs import fetch_job_postings, import_jobs, job_request
 from app.settings_store import SettingsStore
 from app.tables.jobs import JobPostingRow
 from domain.packs.format import JobEntry
@@ -156,8 +156,8 @@ async def test_pack_job_import_uses_only_origin_text_and_attribution(
     ("status", "job_id", "metric"),
     [
         (403, 101, "refused_jobs"),
-        (200, 777, "expired_jobs"),
-        (404, 101, "expired_jobs"),
+        (200, 777, "failed_jobs"),
+        (404, 101, "failed_jobs"),
     ],
 )
 async def test_pack_job_refused_or_missing_creates_no_posting(
@@ -171,6 +171,79 @@ async def test_pack_job_refused_or_missing_creates_no_posting(
     assert getattr(result, metric) == 1
     assert result.accepted_jobs == 0
     assert await _postings(user) == []
+
+
+@pytest.mark.parametrize("status", [200, 404, 410])
+async def test_pack_job_board_absence_does_not_establish_expiry(status: int) -> None:
+    origin = Origin(status)
+    postings, counts = await fetch_job_postings(
+        [_pointer(job_id=777)], registry_factory=origin.registry
+    )
+    assert postings == []
+    assert counts.failed_jobs == 1
+    assert counts.expired_jobs == 0
+
+
+async def test_pack_job_keeps_valid_result_when_another_board_row_is_unusable() -> None:
+    origin = Origin()
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        response = origin.reply(request)
+        if request.url.path == "/robots.txt":
+            return response
+        payload = response.json()
+        payload["jobs"][1]["content"] = ""
+        return httpx.Response(200, json=payload)
+
+    postings, counts = await fetch_job_postings(
+        [_pointer(), _pointer(job_id=10_101)],
+        registry_factory=lambda: build_registry(
+            "https://example.invalid",
+            transport=httpx.MockTransport(reply),
+            monotonic=origin.now,
+            sleep=origin.sleep,
+        ),
+    )
+    assert [posting.url for posting in postings] == [_pointer().url]
+    assert counts.failed_jobs == 1
+    assert counts.expired_jobs == 0
+
+
+async def test_pack_job_does_not_call_an_unlisted_ashby_pointer_expired() -> None:
+    origin = Origin()
+    url = "https://jobs.ashbyhq.com/Synthetic-Labs/direct-only"
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.ashbyhq.com"
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        assert request.url.path == "/posting-api/job-board/Synthetic-Labs"
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "title": "Synthetic direct-link-only role",
+                        "jobUrl": url,
+                        "descriptionPlain": DESCRIPTION,
+                        "isListed": False,
+                    }
+                ]
+            },
+        )
+
+    postings, counts = await fetch_job_postings(
+        [_pointer().model_copy(update={"adapter": "ashby", "url": url})],
+        registry_factory=lambda: build_registry(
+            "https://example.invalid",
+            transport=httpx.MockTransport(reply),
+            monotonic=origin.now,
+            sleep=origin.sleep,
+        ),
+    )
+    assert postings == []
+    assert counts.failed_jobs == 1
+    assert counts.expired_jobs == 0
 
 
 async def test_pack_job_reimport_keeps_deduplication_notes_and_status(

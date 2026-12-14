@@ -249,7 +249,8 @@ class AshbyAdapter:
         return NO_SALARY
 
     def _posting(self, raw: object, slug: str, collected_at: datetime) -> RawPosting | None:
-        if not isinstance(raw, Mapping):
+        # Ashby reserves unlisted postings for direct links. Require explicit listing.
+        if not isinstance(raw, Mapping) or raw.get("isListed") is not True:
             return None
         title = text_field(raw.get("title"))
         url = web_url(raw.get("jobUrl"))

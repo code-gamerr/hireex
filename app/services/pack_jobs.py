@@ -46,8 +46,6 @@ _BOARD_PATHS = {
     "smartrecruiters": re.compile(r"/([^/]+)/[^/]+/?"),
     "rippling": re.compile(r"/([^/]+)/jobs/[^/]+/?"),
 }
-_EXPIRED = {"request failed with status 404", "request failed with status 410"}
-_DETAIL_ADAPTERS = {"smartrecruiters", "rippling"}
 
 
 @dataclass
@@ -185,16 +183,12 @@ async def fetch_job_postings(
                             break
             except SourceRefused:
                 counts.refused_jobs += len(targets)
-            except SourceFailure as exc:
-                if exc.reason in _EXPIRED and request.source not in _DETAIL_ADAPTERS | {"remoteok"}:
-                    counts.expired_jobs += len(targets)
-                else:
-                    counts.failed_jobs += len(targets)
+            except SourceFailure:
+                # A board failure, including 404/410, is not a per-job status.
+                counts.failed_jobs += len(targets)
             else:
-                if request.source == "remoteok":
-                    # A rolling feed cannot establish whether an absent posting expired.
-                    counts.failed_jobs += len(targets)
-                else:
-                    counts.expired_jobs += len(targets)
+                # Board responses can omit unlisted, malformed or older rows.
+                # Absence cannot establish that a direct job link has expired.
+                counts.failed_jobs += len(targets)
 
     return fetched, counts
