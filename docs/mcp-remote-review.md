@@ -52,6 +52,25 @@ No Hireex app, CLI, plugin manifest or deployment starts this router.
    any account pilot. Keep credentials outside
    [Agent Plugins 1.0 manifests](https://agent-plugins.org/specification).
 
+## One tracked run per synthetic user
+
+The [fixture reader](../mcp/fixture_review.py) is for a disposable PostgreSQL
+database. The test supplies one approved discovery run per user and the
+restricted `hireex_app` role. A request cannot choose a run. A missing
+mapping or missing block list stops the read. Only a completed run with
+tracked membership and no reported failures qualifies. A tracked run with
+no observations can return zero jobs.
+
+The reader applies the user's blocks and the open, unarchived filters in
+[the run query](../domain/job_query.py) before counting and paging. Shared
+postings may have different scores and actions for each user. Older runs
+and CSV rows without membership stay outside this fixture. Only the fields
+needed by the review cards and the first-page counts leave the reader.
+
+This fixture has no account or grant store. It relies on the test host to
+choose synthetic data and the separate verifier to check consent on every
+request. A production reader would also need a live policy for each grant.
+
 ## Reproduce the synthetic checks
 
 Use the project's [development test environment](../README.md) and run
@@ -59,3 +78,9 @@ Use the project's [development test environment](../README.md) and run
 cover the ASGI protocol, projection, authorization decisions and absence of
 routes on the existing apps. A hosted client installation, OAuth flow and
 successful cloud tool call each need separate evidence.
+
+For the reader checks, follow the [test service setup](../tests/README.md#test-services)
+and run `python -m pytest -q tests/test_mcp_http.py -k fixture_review`.
+Two cases require disposable PostgreSQL. They cover run ownership, an empty
+run, different settings and scores, paging under concurrent reads and
+withdrawal between calls through the in-process router.
