@@ -1389,6 +1389,81 @@ describe("settings workbench local ollama + custom providers", () => {
 
 describe("registry board metadata", () => {
   it.each([
+    [503, 200], [409, 200], [200, 503], [200, 409],
+  ])("rebases pending source toggles and keeps the draft across %i then %i", async (first, second) => {
+    const user = userEvent.setup();
+    const replies: ((response: Response) => void)[] = [];
+    const boards = { greenhouse: ["saved"], lever: ["retained"] };
+    const { putBodies } = installFetch({
+      sources: () => jsonResponse(sourceList({ greenhouse: true })),
+      settings: () => jsonResponse(userSettings({ sources: { greenhouse: true, lever: false }, source_boards: boards })),
+      saveSettings: () => new Promise<Response>((resolve) => replies.push(resolve)),
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const fetch = screen.getByRole("button", { name: "Fetch now" });
+    const greenhouse = screen.getByRole("checkbox", { name: /Greenhouse/ });
+    const lever = screen.getByRole("checkbox", { name: /Lever/ });
+    const editor = screen.getByLabelText("Job board IDs");
+    await user.type(editor, ", draft");
+    await user.click(greenhouse);
+    await user.click(lever);
+    await waitFor(() => expect(replies).toHaveLength(1));
+    expect(fetch).toBeDisabled();
+    replies[0](first === 200
+      ? jsonResponse(userSettings({ sources: { greenhouse: false, lever: false }, source_boards: boards }))
+      : jsonResponse({}, first));
+    await waitFor(() => expect(replies).toHaveLength(2));
+    expect(lever).toBeChecked();
+    expect(fetch).toBeDisabled();
+    replies[1](second === 200
+      ? jsonResponse(userSettings({ sources: { greenhouse: true, lever: true }, source_boards: boards }))
+      : jsonResponse({}, second));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Revert changes" })).toBeEnabled());
+    expect(putBodies.map((call) => call.body)).toEqual([{ sources: { greenhouse: false } }, { sources: { lever: true } }]);
+    expect(editor).toHaveValue("saved, draft");
+    expect(fetch).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Revert changes" }));
+    if (second === 200) {
+      expect(greenhouse).toBeChecked();
+      expect(lever).toBeChecked();
+      expect(fetch).toBeEnabled();
+    } else {
+      expect(greenhouse).not.toBeChecked();
+      expect(lever).not.toBeChecked();
+      expect(fetch).toBeDisabled();
+    }
+  });
+
+  it("blocks Fetch during editing, an outstanding PUT, and an unconfirmed write", async () => {
+    const user = userEvent.setup();
+    let finish!: (response: Response) => void;
+    const writing = new Promise<Response>((resolve) => { finish = resolve; });
+    const { fetchMock, putBodies } = installFetch({
+      sources: () => jsonResponse(sourceList({ greenhouse: true })),
+      settings: () => jsonResponse(userSettings({ sources: { greenhouse: true }, source_boards: { greenhouse: ["saved"] } })),
+      saveSettings: () => writing,
+    });
+    render(<SettingsWorkbench locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "Sources" }));
+    const fetch = screen.getByRole("button", { name: "Fetch now" });
+    const boards = screen.getByLabelText("Job board IDs");
+    expect(fetch).toBeEnabled();
+    await user.type(boards, ", draft");
+    expect(fetch).toBeDisabled();
+    await user.click(fetch);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    await user.clear(boards);
+    await user.type(boards, "saved");
+    expect(fetch).toBeDisabled();
+    finish(jsonResponse({}, 503));
+    await screen.findByText(/Reload to confirm saved sources/);
+    expect(fetch).toBeDisabled();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/ingest/"))).toBe(false);
+  });
+
+  it.each([
     { label: "empty", retained: [] },
     { label: "with retained boards", retained: ["fictional-retained"] },
   ])("shows saved boards after reopening an off provider that started $label", async ({ retained }) => {

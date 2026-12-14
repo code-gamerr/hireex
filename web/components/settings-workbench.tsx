@@ -615,10 +615,19 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
 
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [sources, setSources] = useState<SourceState[] | null>(null);
-  const [sourceForm, setSourceForm] = useState<Record<string, boolean>>({});
+  // Only queued choices may override the latest confirmed source flags.
+  const [confirmedSources, setConfirmedSources] = useState<Record<string, boolean>>({});
+  const [pendingToggles, setPendingToggles] = useState<{ id: string; checked: boolean }[]>([]);
+  const sourceForm = { ...confirmedSources };
+  for (const { id, checked } of pendingToggles) sourceForm[id] = checked;
   const [boardEditor, setBoardEditor] = useState<BoardEditor>({ drafts: {}, baseline: {}, stagedBoards: {} });
   const boardForm = boardEditor.drafts;
   const [sourcesStatus, setSourcesStatus] = useState<SectionStatus>({ kind: "idle" });
+  // Editing can clear the status line while a write is still in progress.
+  const [savingBoards, setSavingBoards] = useState(false);
+  const sourceWritePending = savingBoards || pendingToggles.length > 0;
+  const [sourceUnconfirmed, setSourceUnconfirmed] = useState(false);
+  const ingestPending = useRef(false);
   const [ingestStatus, setIngestStatus] = useState<
     | { kind: "idle" }
     | { kind: "running" }
@@ -652,7 +661,6 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
     const target = document.getElementById("boards-" + provider);
     (target ?? sourcesTitle.current)?.focus();
   }, [boardEditor]);
-  const pendingSources = useRef<Record<string, boolean> | null>(null);
   const pendingAutomation = useRef<boolean | null>(null);
   const pendingScoreLimit = useRef<number | null>(null);
 
@@ -738,7 +746,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         for (const source of nextSources) {
           flags[source.id] = source.enabled;
         }
-        setSourceForm(flags);
+        setConfirmedSources(flags);
         setBoardEditor(boardEditorFor(nextSettings, nextSources));
         setLoading(false);
       })
@@ -1150,17 +1158,17 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
 
   const acceptSettings = (next: UserSettings) => {
     setSettings(next);
+    setConfirmedSources(next.sources);
     setBoardEditor((editor) => rebaseBoardDrafts(editor, next, sources));
   };
 
   const autosaveSourceToggle = (id: string, checked: boolean) => {
-    if (pendingSources.current === null) {
-      pendingSources.current = { ...sourceForm };
-    }
-    const next = { ...sourceForm, [id]: checked };
-    setSourceForm(next);
+    if (savingBoards) return;
+    const toggle = { id, checked };
+    setPendingToggles((items) => [...items, toggle]);
     setSourcesStatus({ kind: "saving" });
     const payload = { [id]: checked };
+    let confirmed = false;
     void enqueueSettings(async (signal) => {
       const { response, body } = await request("/settings", {
         method: "PUT",
@@ -1169,8 +1177,6 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         signal,
       });
       if (!response.ok) {
-        const previous = pendingSources.current ?? next;
-        setSourceForm({ ...previous });
         setSourcesStatus({
           kind: "error",
           status: response.status,
@@ -1180,8 +1186,6 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       }
       const parsed = parseSettings(body);
       if (!parsed) {
-        const previous = pendingSources.current ?? next;
-        setSourceForm({ ...previous });
         setSourcesStatus({
           kind: "error",
           status: 502,
@@ -1190,25 +1194,18 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         return;
       }
       acceptSettings(parsed);
-      // Merge rather than replace so unrelated dirty board edits survive.
-      setSourceForm((current) => {
-        const merged = { ...parsed.sources };
-        for (const key of Object.keys(current)) {
-          if (!(key in parsed.sources) || current[key] !== next[key]) merged[key] = current[key] ?? false;
-        }
-        return merged;
-      });
-      pendingSources.current = null;
+      confirmed = true;
       setSourcesStatus({ kind: "saved" });
     }).catch((error: unknown) => {
       if (isAbort(error)) return;
-      const previous = pendingSources.current ?? next;
-      setSourceForm({ ...previous });
       setSourcesStatus({
         kind: "error",
         status: 0,
         retry: () => autosaveSourceToggle(id, checked),
       });
+    }).finally(() => {
+      setPendingToggles((items) => items.filter((item) => item !== toggle));
+      setSourceUnconfirmed(!confirmed);
     });
   };
 
@@ -1218,18 +1215,10 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
     const next = response.ok ? parseSettings(body) : null;
     if (!next) throw new Error("Could not refresh sources");
     acceptSettings(next);
-    setSourceForm((flags) => {
-      const merged = { ...flags, ...next.sources };
-      const pending = pendingSources.current;
-      for (const [key, value] of Object.entries(flags)) {
-        if (pending && value !== pending[key]) merged[key] = value;
-      }
-      return merged;
-    });
   };
 
   const stageRegistryBoards = (entries: readonly RegistryEntry[]) => {
-    if (sourcesStatus.kind === "saving") return;
+    if (sourceWritePending) return;
     focusBoard.current = entries[0]?.provider ?? null;
     setBoardEditor((editor) => {
       const plan = registryPlan(entries, registryBoardsFor(editor.drafts, sources), registryAccepts);
@@ -1248,11 +1237,14 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
   };
 
   const saveSources = async () => {
+    if (sourceWritePending) return;
     if (boardsInvalid) {
       setSourcesStatus({ kind: "error", status: 422 });
       return;
     }
     setSourcesStatus({ kind: "saving" });
+    let confirmed = false;
+    setSavingBoards(true);
     try {
       const edits = Object.entries(boardForm)
         .map(([key, value]) => [key, boardTokens(value, sources?.find((source) => source.id === key))] as const)
@@ -1267,7 +1259,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       });
       if (!response.ok) {
         if (response.status === 409) {
-          await reloadSourceSettings().catch(() => undefined);
+          await reloadSourceSettings().then(() => { confirmed = true; }).catch(() => undefined);
         }
         const detail = isRecord(body) && typeof body.detail === "string" ? body.detail : undefined;
         setSourcesStatus({ kind: "error", status: response.status, detail });
@@ -1279,16 +1271,29 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         return;
       }
       setSettings(next);
-      setSourceForm({ ...next.sources });
+      setConfirmedSources(next.sources);
       setBoardEditor((editor) => editor === boardEditor
         ? boardEditorFor(next, sources) : rebaseBoardDrafts(editor, next, sources));
+      confirmed = true;
       setSourcesStatus({ kind: "saved" });
     } catch {
       setSourcesStatus({ kind: "error", status: 0 });
+    } finally {
+      setSavingBoards(false);
+      setSourceUnconfirmed(!confirmed);
     }
   };
 
+  const fetchHint = sourceWritePending
+    ? t(locale, "settings.saving")
+    : sourcesDirty || boardsInvalid
+      ? tc(locale, "settings.fetchDraft")
+      : sourceUnconfirmed ? tc(locale, "settings.fetchUnconfirmed") : null;
+  const fetchDisabled = fetchHint !== null || ingestStatus.kind === "running";
+
   const runIngest = async () => {
+    if (fetchDisabled || ingestPending.current) return;
+    ingestPending.current = true;
     setIngestStatus({ kind: "running" });
     try {
       const { response, body } = await request("/ingest/run", { method: "POST" });
@@ -1305,6 +1310,8 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
       });
     } catch {
       setIngestStatus({ kind: "error", status: 0 });
+    } finally {
+      ingestPending.current = false;
     }
   };
 
@@ -1543,7 +1550,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
         return;
       }
       setSettings(next);
-      setSourceForm({ ...next.sources });
+      setConfirmedSources(next.sources);
       setBoardEditor(boardEditorFor(next, sources));
       setPreferencesForm(toPreferencesForm(next));
       setAutomationForm(next.auto_pipeline);
@@ -2162,10 +2169,10 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
               <SettingsLocalRegistry locale={locale} draft={{
                 boards: registryDraftBoards,
                 accepts: registryAccepts,
-                disabled: sourcesStatus.kind === "saving",
+                disabled: sourceWritePending,
                 hasStagedBoards: Object.values(boardEditor.stagedBoards).some((boards) => boards.length > 0),
                 stage: stageRegistryBoards,
-              }} signedPack={<CompanyPack locale={locale} disabled={sourcesDirty || sourcesStatus.kind === "saving"}
+              }} signedPack={<CompanyPack locale={locale} disabled={sourcesDirty || sourceWritePending}
                 reload={reloadSourceSettings} />} />
               <Card>
                 <CardHeader>
@@ -2208,7 +2215,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                 id={`source-${source.id}`}
                                 className="size-5"
                                 checked={Boolean(sourceForm[source.id])}
-                                disabled={!source.available && !sourceForm[source.id]}
+                                disabled={savingBoards || (!source.available && !sourceForm[source.id])}
                                 onCheckedChange={(checked) => autosaveSourceToggle(source.id, checked === true)}
                               />
                               <span className="text-sm text-muted-foreground">
@@ -2288,7 +2295,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                                     <bdi dir="ltr" className="break-all font-mono">{board}</bdi>
                                     <Button type="button" variant="outline" className="min-h-11"
                                       aria-label={tc(locale, "settings.removeBoard") + " " + board}
-                                      disabled={sourcesStatus.kind === "saving"}
+                                      disabled={sourceWritePending}
                                       onClick={() => {
                                         const id = source.id;
                                         focusBoard.current = id;
@@ -2370,9 +2377,9 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                   {sourcesDirty ? (
                     <>
                       <Button
-                        aria-busy={sourcesStatus.kind === "saving"}
+                        aria-busy={sourceWritePending}
                         onClick={saveSources}
-                        disabled={sourcesStatus.kind === "saving" || boardsInvalid}
+                        disabled={sourceWritePending || boardsInvalid}
                         className="min-h-11 sm:min-h-8"
                       >
                         <Save aria-hidden /> {t(locale, "settings.save")}
@@ -2386,7 +2393,7 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                           }
                           setSourcesStatus({ kind: "idle" });
                         }}
-                        disabled={sourcesStatus.kind === "saving"}
+                        disabled={sourceWritePending}
                         className="min-h-11 sm:min-h-8"
                       >
                         <Undo2 aria-hidden /> {t(locale, "settings.revert")}
@@ -2397,7 +2404,8 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                     variant="outline"
                     aria-busy={ingestStatus.kind === "running"}
                     onClick={runIngest}
-                    disabled={ingestStatus.kind === "running"}
+                    aria-describedby={fetchHint ? "fetch-source-hint" : undefined}
+                    disabled={fetchDisabled}
                     className="min-h-11 sm:min-h-8"
                   >
                     <RefreshCw aria-hidden />
@@ -2406,7 +2414,8 @@ export default function SettingsWorkbench({ locale }: { locale: Locale }) {
                       : t(locale, "settings.fetchNow")}
                   </Button>
                   <div className="basis-full">
-                    <StatusLine locale={locale} status={sourcesStatus} />
+                    {fetchHint && <p role="status" id="fetch-source-hint" className="text-sm text-muted-foreground">{fetchHint}</p>}
+                    {(!fetchHint || sourcesStatus.kind === "error") && <StatusLine locale={locale} status={sourcesStatus} />}
                     {ingestStatus.kind === "done" ? (
                       <p className="text-sm text-muted-foreground" data-testid="ingest-result">
                         {`${t(locale, "settings.fetchAccepted")}: ${formatNumber(locale, ingestStatus.accepted)} · `}

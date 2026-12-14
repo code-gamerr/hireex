@@ -37,7 +37,9 @@
     "settings.feedPlaceholder": "e.g. https://feed-en.example/jobs.json",
     "settings.removeBoard": "Remove",
     "settings.savedFeeds": "Saved feeds",
-    "settings.feedInvalid": "Enter a complete HTTPS feed URL for each entry. Check {tokens}"
+    "settings.feedInvalid": "Enter a complete HTTPS feed URL for each entry. Check {tokens}",
+    "settings.fetchDraft": "Save or revert your changes before fetching. Only enabled sources are used.",
+    "settings.fetchUnconfirmed": "Reload to confirm saved sources before fetching. Unsaved changes will be lost."
   },
   "ru": {
     "settings.searchProviderHint": "Чтобы открыть этот параметр, выберите подходящего провайдера.",
@@ -77,7 +79,9 @@
     "settings.feedPlaceholder": "Например, https://feed-ru.example/jobs.json",
     "settings.removeBoard": "Удалить",
     "settings.savedFeeds": "Сохранённые ленты",
-    "settings.feedInvalid": "Укажите полные HTTPS-адреса лент. Проверьте {tokens}"
+    "settings.feedInvalid": "Укажите полные HTTPS-адреса лент. Проверьте {tokens}",
+    "settings.fetchDraft": "Перед сбором сохраните или отмените изменения. Используются только включённые источники.",
+    "settings.fetchUnconfirmed": "Перед сбором обновите страницу, чтобы проверить сохранённые источники. Несохранённые изменения будут потеряны."
   },
   "he": {
     "settings.searchProviderHint": "כדי לגשת להגדרה זו, יש לבחור ספק מתאים.",
@@ -117,6 +121,8 @@
     "settings.feedPlaceholder": "למשל https://feed-he.example/jobs.json",
     "settings.removeBoard": "הסרה",
     "settings.savedFeeds": "פידים שמורים",
-    "settings.feedInvalid": "הזינו כתובות HTTPS מלאות לפידים. בדקו את {tokens}"
+    "settings.feedInvalid": "הזינו כתובות HTTPS מלאות לפידים. בדקו את {tokens}",
+    "settings.fetchDraft": "לפני האיסוף יש לשמור את השינויים או לבטל אותם. האיסוף יתבצע רק ממקורות מופעלים.",
+    "settings.fetchUnconfirmed": "לפני האיסוף יש לרענן את הדף כדי לבדוק אילו מקורות נשמרו. שינויים שלא נשמרו יאבדו."
   }
 }
