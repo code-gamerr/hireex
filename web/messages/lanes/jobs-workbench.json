@@ -1,11 +1,14 @@
 {
   "en": {
-    "jobs.savedTab": "Saved"
+    "jobs.savedTab": "Saved",
+    "jobs.actionError": "Could not confirm the change. Check the current status before trying again."
   },
   "ru": {
-    "jobs.savedTab": "Сохранённые"
+    "jobs.savedTab": "Сохранённые",
+    "jobs.actionError": "Не удалось подтвердить изменение. Проверьте текущий статус перед повторной попыткой."
   },
   "he": {
-    "jobs.savedTab": "משרות שמורות"
+    "jobs.savedTab": "משרות שמורות",
+    "jobs.actionError": "לא ניתן לאשר את השינוי. בדקו את המצב הנוכחי לפני ניסיון נוסף."
   }
 }

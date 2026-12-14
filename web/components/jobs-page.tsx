@@ -403,6 +403,7 @@ export function JobsWorkbench({
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [actionStatus, setActionStatus] = React.useState<string | null>(null);
   const rowToRestore = React.useRef<{ index: number; key: string } | null>(null);
+  const actionTrigger = React.useRef<HTMLElement | null>(null);
   const undoOrigin = React.useRef<{ id: string; key: string } | null>(null);
   const listRef = React.useRef<HTMLElement>(null);
   const mutation = React.useRef(false);
@@ -873,6 +874,8 @@ export function JobsWorkbench({
   async function runAction(action: JobAction, target: JobSelection) {
     if (readOnly || mutation.current) return;
     mutation.current = true;
+    const trigger = document.activeElement;
+    actionTrigger.current = trigger instanceof HTMLElement && trigger !== document.body ? trigger : null;
     const id = target.kind === "ids" && target.ids.length === 1 ? target.ids[0] : null;
     const index = pageData?.items.findIndex((job) => job.id === id) ?? -1;
     cancelSelectionRequest();
@@ -898,9 +901,7 @@ export function JobsWorkbench({
       setActionError(
         error instanceof JobsRequestError && error.status === 0
           ? jobText(locale, JOB_MESSAGE_KEYS.offline)
-          : error instanceof Error
-            ? error.message
-            : "action_error",
+          : laneCopy[locale]["jobs.actionError"],
       );
     } finally {
       mutation.current = false;
@@ -1050,6 +1051,19 @@ export function JobsWorkbench({
     <p role="status" className="text-sm">{demoCopyFor(locale, "demo.jobs.unknown")}</p>
   ) : null;
 
+  function dismissFeedback(event: React.MouseEvent<HTMLButtonElement>) {
+    // The same feedback may move between the drawer and the list before dismissal.
+    const dialog = event.currentTarget.closest('[role="dialog"]');
+    const trigger = actionTrigger.current;
+    const fallback = dialog ? dialog.querySelector<HTMLElement>("button:enabled") : searchRef.current;
+    const canReturn = trigger?.isConnected && trigger.closest('[role="dialog"]') === dialog && !trigger.matches(":disabled");
+    (canReturn ? trigger : fallback)?.focus();
+    actionTrigger.current = null;
+    setActionError(null);
+    setActionStatus(null);
+    setUndoToken(null);
+  }
+
   const statusMessage =
     actionStatus || actionError ? (
       <p
@@ -1069,7 +1083,7 @@ export function JobsWorkbench({
           </Button>
         ) : null}
         <Button type="button" variant="ghost" className="jobs-icon" aria-label={copy.dismiss}
-          onClick={() => { setActionError(null); setActionStatus(null); setUndoToken(null); }}>
+          onClick={dismissFeedback}>
           <X aria-hidden="true" />
         </Button>
       </p>
