@@ -1,0 +1,2170 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-12-14",
+  "scope": "Host documentation and project evidence. No vendor endorsement or inferred Hireex compatibility.",
+  "baseline": {
+    "hireex": "0.5.1",
+    "git_commit": "fdc0f4513fa306e1de7b3ed2294245144af8da76",
+    "root_claude_plugin": "0.1.2",
+    "nested_claude_plugin": "0.1.2",
+    "review_only": {
+      "command": "hireex-mcp",
+      "args": [
+        "--review-only"
+      ],
+      "transport": "stdio",
+      "tools": [
+        "find_jobs_to_review"
+      ],
+      "protocols": [
+        "2024-11-05",
+        "2026-07-28"
+      ],
+      "coverage": "PARTIAL",
+      "save_reopen": "Manual in Jobs and Saved"
+    },
+    "hosted_endpoint": "No verified deployment in this review"
+  },
+  "definitions": {
+    "host_mcp_docs": {
+      "DOCUMENTED": "A host route is described by a primary source.",
+      "LIMITED": "The source describes a related route with a scope restriction or unresolved detail.",
+      "UNKNOWN": "A custom connector route is unconfirmed."
+    },
+    "UNKNOWN": "No matching proof. Do not count as zero, pass, fail or incompatibility.",
+    "transports": "Selected host routes. local-mcp and remote-mcp leave the wire transport unspecified. No product family transport is automatically inherited by its hosts.",
+    "access": "Plan and region describe published conditions, not the entitlement of any specific account.",
+    "hireex_install": "A reviewed package or entry was installed on that exact host.",
+    "hireex_tool_call": "An identified client sent tools/call and the expected result was observed.",
+    "assistant_selection": "A conversational prompt routed to the intended tool without naming it.",
+    "job_journey": "Observed review, uncertainty, attribution, save and reopen or a stated manual next step, refusal and recovery. Distinguish partial from complete.",
+    "public_distribution": "Hireex is listed for this product and audience with a verifiable listing."
+  },
+  "historical_evidence": [
+    {
+      "id": "claude-code",
+      "client_version": "2.1.310",
+      "host": "Linux x86_64",
+      "package": "plugins/hireex",
+      "package_version": "0.1.0",
+      "hireex_install": "VERIFIED_PRIVATE",
+      "connection": "VERIFIED",
+      "uninstall": "VERIFIED",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "evidence": [
+        "docs/pro-hx02-plugin.md",
+        "plugins/hireex/README.md"
+      ]
+    },
+    {
+      "id": "claude-duet",
+      "scope": "Offline synthetic fixture only",
+      "live_connector": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "evidence": [
+        "docs/duet-demo.md",
+        "https://github.com/sipyourdrink-ltd/hireex/issues/47"
+      ]
+    }
+  ],
+  "agent_plugins": {
+    "version": "1.0.0",
+    "sources": [
+      "agent-plugins-spec",
+      "agent-plugins-clients"
+    ],
+    "scope": "Index entries by product family, independent of Hireex and each surface.",
+    "families": {
+      "VS Code": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "Cursor": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "GitHub Copilot": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "ChatGPT & Codex": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ]
+      },
+      "Kiro": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "Hermes Agent": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ]
+      },
+      "OpenClaw": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "Grok Bot": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "NanoClaw": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ]
+      },
+      "OpenHands": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ]
+      },
+      "Perplexity Computer": {
+        "skills": true,
+        "transports": [
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "Google Antigravity": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ]
+      },
+      "Devin": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      },
+      "Command Code": {
+        "skills": true,
+        "transports": [
+          "stdio",
+          "streamable-http",
+          "sse"
+        ]
+      }
+    }
+  },
+  "clients": [
+    {
+      "id": "chatgpt-chat-web",
+      "group": "OpenAI",
+      "product": "ChatGPT Chat",
+      "host": "web · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Business admin or owner, Enterprise/Edu admin, owner or delegated member",
+      "region": "No geographic restriction for custom setup. Individual plugins may vary.",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Plugins → Add custom MCP server. Review, create, install, then select with @.",
+      "gate": "Check workspace permissions and Lockdown. Personal eligibility UNKNOWN.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-custom",
+        "openai-connect",
+        "openai-directory"
+      ]
+    },
+    {
+      "id": "chatgpt-chat-desktop",
+      "group": "OpenAI",
+      "product": "ChatGPT Chat",
+      "host": "desktop",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Find the plugin in the desktop app.",
+      "gate": "Local MCP needs a local thread. Check the execution mode even with a separate Chat tab.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-directory",
+        "openai-desktop",
+        "openai-work"
+      ]
+    },
+    {
+      "id": "chatgpt-chat-mobile",
+      "group": "OpenAI",
+      "product": "ChatGPT Chat",
+      "host": "iOS / Android · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Look for an eligible installed plugin. Create custom server connections on web.",
+      "gate": "Desktop-only tools remain local. Check each action on device.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-directory",
+        "openai-custom",
+        "openai-plugins"
+      ]
+    },
+    {
+      "id": "chatgpt-work-web",
+      "group": "OpenAI",
+      "product": "ChatGPT Work",
+      "host": "web · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Eligible paid plans",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Check the remote MCP plugin inside a cloud task.",
+      "gate": "Check Work access and custom server permissions separately.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-work",
+        "openai-codex-mcp",
+        "openai-custom",
+        "openai-connect"
+      ]
+    },
+    {
+      "id": "chatgpt-work-desktop",
+      "group": "OpenAI",
+      "product": "ChatGPT Work",
+      "host": "desktop · local thread",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Eligible paid plans",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio"
+      ],
+      "setup": "Check the Desktop only badge and use a local thread.",
+      "gate": "Cloud orchestration with local access has separate controls. Directory submission requires partner approval.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-work",
+        "openai-desktop",
+        "openai-directory",
+        "openai-codex-mcp"
+      ]
+    },
+    {
+      "id": "chatgpt-work-mobile",
+      "group": "OpenAI",
+      "product": "ChatGPT Work",
+      "host": "iOS / Android · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Eligible paid plans",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Connect on web first. Check available tools inside the mobile task.",
+      "gate": "A synced conversation does not provision a local server.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-work",
+        "openai-custom",
+        "openai-directory"
+      ]
+    },
+    {
+      "id": "codex-cli",
+      "group": "OpenAI",
+      "product": "Codex CLI",
+      "host": "Linux x86_64 · local",
+      "version": "0.172.0-alpha.2",
+      "version_basis": "Observed CLI help and version only",
+      "plan": "Includes Free and Go, subject to limits",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Use a trusted project MCP entry. Test plugin installation separately in /plugins.",
+      "gate": "GPT-6.3 Astra with ChatGPT sign-in requires CLI 0.177.1 or newer. This build is below that floor.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-codex-mcp",
+        "openai-plugins",
+        "openai-codex-plans",
+        "openai-work"
+      ]
+    },
+    {
+      "id": "codex-ide",
+      "group": "OpenAI",
+      "product": "Codex IDE extension",
+      "host": "local Codex host",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Includes Free and Go, subject to limits",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Use the host’s shared MCP configuration.",
+      "gate": "The IDE extension has no plugin installation support.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-codex-mcp",
+        "openai-plugins",
+        "openai-codex-plans"
+      ]
+    },
+    {
+      "id": "codex-desktop",
+      "group": "OpenAI",
+      "product": "Codex",
+      "host": "ChatGPT desktop · local",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Includes Free and Go, subject to limits",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Settings → MCP servers → Add server. Check tools in the Codex view.",
+      "gate": "Verify the same host and workspace are selected.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-codex-mcp",
+        "openai-plugins",
+        "openai-codex-plans"
+      ]
+    },
+    {
+      "id": "codex-cloud",
+      "group": "OpenAI",
+      "product": "Codex Cloud",
+      "host": "managed environment",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Eligible Plus, Pro, Business, Enterprise, Healthcare or Education",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Install and enable a supported account plugin. Inspect tools in that Cloud chat.",
+      "gate": "Free and Go excluded. A local installation stays on its own computer.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openai-plugins",
+        "openai-codex-plans",
+        "openai-work"
+      ]
+    },
+    {
+      "id": "claude-web",
+      "group": "Anthropic",
+      "product": "Claude",
+      "host": "claude.ai · web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Free (one custom connector), Pro, Max, Ultra, Team or Enterprise",
+      "region": "Supported Claude countries",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Add a remote custom connector and enable it for the conversation.",
+      "gate": "Anthropic must reach HTTPS port 443. Team and Enterprise creation needs appropriate permissions.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-connectors",
+        "claude-platforms",
+        "claude-regions"
+      ]
+    },
+    {
+      "id": "claude-mobile",
+      "group": "Anthropic",
+      "product": "Claude",
+      "host": "mobile · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Free (one custom connector), Pro, Max, Ultra, Team or Enterprise",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Check the account connector in the mobile conversation.",
+      "gate": "Chat ignores command-based plugin servers. Verify the connected action on device.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-connectors",
+        "claude-platforms"
+      ]
+    },
+    {
+      "id": "claude-desktop-chat",
+      "group": "Anthropic",
+      "product": "Claude Desktop",
+      "host": "Chat · remote connector",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Free (one custom connector), Pro, Max, Ultra, Team or Enterprise",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Use a remote connector through the account.",
+      "gate": "Chat ignores bundled local plugin commands. A desktop extension is a separate route.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-platforms",
+        "claude-connectors"
+      ]
+    },
+    {
+      "id": "claude-desktop-extension",
+      "group": "Anthropic",
+      "product": "Claude Desktop",
+      "host": "local extension",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Check Settings → Desktop app → Extensions or a reviewed local configuration.",
+      "gate": "Organization policy applies. A custom desktop extension requires a separate .mcpb file.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-extensions",
+        "claude-connectors",
+        "claude-desktop"
+      ]
+    },
+    {
+      "id": "claude-code",
+      "group": "Anthropic",
+      "product": "Claude Code",
+      "host": "terminal · Linux x86_64",
+      "version": "2.1.310",
+      "version_basis": "Historical nested plugin 0.1.0 receipt only",
+      "plan": "Pro, Max, Ultra or eligible Team/Enterprise seat",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Add a dedicated stdio server or load one reviewed Claude plugin.",
+      "gate": "Older install receipt only. The root and nested launchers have different data access.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-code-mcp",
+        "claude-platforms",
+        "claude-code-plans",
+        "claude-code-teams",
+        "claude-manifest"
+      ]
+    },
+    {
+      "id": "claude-code-desktop",
+      "group": "Anthropic",
+      "product": "Claude Code",
+      "host": "desktop Code tab and local IDE extensions",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Pro, Max, Ultra or eligible Team/Enterprise seat",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Check the plugin’s server in the Code session.",
+      "gate": "Repeat on each target. Terminal installation evidence does not transfer.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-platforms",
+        "claude-code-mcp",
+        "claude-code-plans",
+        "claude-code-teams"
+      ]
+    },
+    {
+      "id": "cowork-local",
+      "group": "Anthropic",
+      "product": "Claude Cowork",
+      "host": "desktop · existing local task",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Eligible paid plans with a local task",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Confirm that the task actually runs on this computer before relying on a local command.",
+      "gate": "New Pro, Max and Ultra sessions moved to cloud on 2026-10-06. Existing local tasks can continue.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-cowork",
+        "claude-platforms",
+        "claude-connectors"
+      ]
+    },
+    {
+      "id": "cowork-cloud",
+      "group": "Anthropic",
+      "product": "Claude Cowork",
+      "host": "web, desktop or mobile · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Pro, Max, Ultra or eligible Team/Enterprise seat",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Enable the remote account connector for a cloud session.",
+      "gate": "Check Team beta or Enterprise owner enablement for web and mobile. Do not rely on local commands.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-cowork",
+        "claude-connectors",
+        "claude-platforms"
+      ]
+    },
+    {
+      "id": "claude-duet",
+      "group": "Anthropic",
+      "product": "Claude Duet",
+      "host": "web, Mac, iPhone or Android · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Pro, Max, Ultra, Team or Enterprise private beta",
+      "region": "Supported billing countries only",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Account connectors are documented. A custom Hireex connector route is UNKNOWN.",
+      "gate": "Keep the offline synthetic replay separate. Check billed country and connector scope.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "claude-duet"
+      ]
+    },
+    {
+      "id": "gemini-web",
+      "group": "Google",
+      "product": "Gemini Apps",
+      "host": "web · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Personal Google Account, age 18+",
+      "region": "United States only · English",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http"
+      ],
+      "setup": "Settings → Connected Apps → Custom apps. Enter the MCP URL and select with @.",
+      "gate": "History must be on. Work and school accounts are excluded.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "gemini-apps",
+        "gemini-https"
+      ]
+    },
+    {
+      "id": "gemini-mobile",
+      "group": "Google",
+      "product": "Gemini Apps",
+      "host": "mobile · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Personal Google Account, age 18+",
+      "region": "United States only · English",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http"
+      ],
+      "setup": "Connect on web, then check the app in a mobile conversation.",
+      "gate": "Same age, region, language and History conditions as web.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "gemini-apps",
+        "gemini-https"
+      ]
+    },
+    {
+      "id": "gemini-cli",
+      "group": "Google",
+      "product": "Gemini CLI",
+      "host": "local terminal · legacy",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Check mcpServers in settings.json on an existing deployment.",
+      "gate": "Google is replacing Gemini CLI with Antigravity. Verify continued access first.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "gemini-cli",
+        "gemini-migration"
+      ]
+    },
+    {
+      "id": "antigravity-app",
+      "group": "Google",
+      "product": "Google Antigravity",
+      "host": "desktop App",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp"
+      ],
+      "setup": "Check an installed plugin’s tools in the App.",
+      "gate": "Confirm the local launcher is reachable from this session.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "antigravity",
+        "antigravity-build",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "antigravity-cli",
+      "group": "Google",
+      "product": "Google Antigravity CLI",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp"
+      ],
+      "setup": "Open /plugin and inspect a reviewed local directory.",
+      "gate": "Verify what actually loaded after App and CLI synchronization.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "antigravity",
+        "antigravity-build",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "antigravity-ide",
+      "group": "Google",
+      "product": "Google Antigravity IDE",
+      "host": "standalone IDE",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp"
+      ],
+      "setup": "Review .agents/plugins in the workspace and inspect Customizations.",
+      "gate": "Recheck tools in this IDE independently of the App and CLI.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "antigravity",
+        "antigravity-build",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "antigravity-remote",
+      "group": "Google",
+      "product": "Google Antigravity",
+      "host": "Remote Agents · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Check the supported Marketplace subset in a new remote conversation.",
+      "gate": "Local-only plugins do not carry over. Custom remote admission UNKNOWN.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "antigravity"
+      ]
+    },
+    {
+      "id": "kimi-web",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Kimi",
+      "host": "web · plugin sessions",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "Catalog varies by region and client",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Review a personal plugin after Plugin Builder conversion. Confirm its MCP entries.",
+      "gate": "K3 and K3 Swarm support plugins. Exact custom transport UNKNOWN.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kimi-plugins",
+        "kimi-builder"
+      ]
+    },
+    {
+      "id": "kimi-work",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Kimi Work",
+      "host": "desktop",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "Catalog varies by region and client",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Inspect the installed plugin in Kimi Work.",
+      "gate": "Plugin support is documented. Confirm where a command would execute before relying on it.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kimi-plugins",
+        "kimi-builder"
+      ]
+    },
+    {
+      "id": "kimi-code-cli",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Kimi Code CLI",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Use /mcp-config or a project .kimi-code/mcp.json. Start a new session.",
+      "gate": "Local stdio is the default. A selected remote environment changes the process location.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kimi-code"
+      ]
+    },
+    {
+      "id": "zai-chat",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Z.ai Chat (GLM)",
+      "host": "web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "UNKNOWN",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Custom server setup UNKNOWN.",
+      "gate": "Require product-specific connector instructions. Model API features are insufficient.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "zai-chat"
+      ]
+    },
+    {
+      "id": "zcode",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "ZCode Agent (GLM)",
+      "host": "desktop · project host",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Z.ai Coding Plan is one documented GLM route",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Add a local command or remote service in MCP settings. Trust the workspace entry explicitly.",
+      "gate": "Confirm model access separately from a custom server. Built-in plugin quotas are distinct.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "zcode-mcp",
+        "zcode-models"
+      ]
+    },
+    {
+      "id": "perplexity-web",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Perplexity",
+      "host": "web · answers",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Pro, Max or Enterprise",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Add a custom remote connector by server URL.",
+      "gate": "Verify authorization and tool scope in the target account.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "perplexity-plans",
+        "perplexity-mcp"
+      ]
+    },
+    {
+      "id": "perplexity-computer",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Perplexity Computer",
+      "host": "cloud · uploaded plugin",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Computer access for skills, Pro/Max/Enterprise for custom MCP",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Inspect the connectors after ZIP upload or public repository import.",
+      "gate": "Requires upload permission. The importer can silently skip stdio and fixed-header servers.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "perplexity-import",
+        "perplexity-mcp"
+      ]
+    },
+    {
+      "id": "perplexity-mac",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Perplexity",
+      "host": "Mac app · local server",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Pro, Max or Enterprise",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Use the Mac app’s local MCP connection separately from Computer plugin import.",
+      "gate": "Confirm exact local transport and client build.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "perplexity-mcp"
+      ]
+    },
+    {
+      "id": "grok-web",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Grok",
+      "host": "grok.com · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Connectors documented for all users",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Connectors → New Connector → Custom. Supply a reachable server URL.",
+      "gate": "Business and Enterprise require team admin provisioning.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "grok-web"
+      ]
+    },
+    {
+      "id": "grok-bot",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Grok Bot",
+      "host": "bot’s cloud computer",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "X Premium, Super or Ultra, or eligible legacy Grok Build plan",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Prefer an isolated remote server for a single test bot.",
+      "gate": "A command runs on the bot computer and is available to every bot on the account.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "grok-bot",
+        "grok-bot-plans",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "grok-build",
+      "group": "Kimi, GLM, Perplexity and Grok",
+      "product": "Grok Build",
+      "host": "Agents window",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Check the plugin in Customize and review all paths before loading.",
+      "gate": "Standard PLUGIN_ROOT and PLUGIN_DATA substitution is missing in the cited implementation.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "grok-build",
+        "grok-build-mcp"
+      ]
+    },
+    {
+      "id": "copilot-personal",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "Microsoft Copilot",
+      "host": "personal web / mobile",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "UNKNOWN",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "The consumer guide covers named service connectors. Custom MCP setup UNKNOWN.",
+      "gate": "Sign-in is required. A Copilot Studio connector does not prove consumer access.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "copilot-personal"
+      ]
+    },
+    {
+      "id": "copilot-m365",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "Microsoft 365 Copilot",
+      "host": "declarative agent",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Microsoft 365 tenant, licensing and billing depend on capabilities",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Package an MCP action in the containing declarative agent.",
+      "gate": "Check tenant permissions and usage costs. The action is scoped to the agent.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "m365-agent",
+        "microsoft-licenses",
+        "microsoft-costs"
+      ]
+    },
+    {
+      "id": "copilot-studio",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "Microsoft Copilot Studio",
+      "host": "agent builder · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Agent-specific license and billing requirements",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http"
+      ],
+      "setup": "Use the MCP onboarding wizard with generative orchestration enabled.",
+      "gate": "Legacy SSE is unsupported. Verify author permissions and runtime billing.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "copilot-studio",
+        "copilot-orchestration",
+        "microsoft-costs"
+      ]
+    },
+    {
+      "id": "github-copilot-cli",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "GitHub Copilot CLI",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Business and Enterprise MCP policy applies",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp",
+        "remote-mcp"
+      ],
+      "setup": "Configure an MCP server or inspect a marketplace plugin’s root manifest.",
+      "gate": "Agent Plugins 1.0 needs its canonical schema. Check managed MCP policy.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "github-mcp",
+        "github-plugins",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "github-copilot-app",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "GitHub Copilot app",
+      "host": "desktop",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "local-mcp",
+        "remote-mcp"
+      ],
+      "setup": "Check Customize and distinguish local configuration from repository settings.",
+      "gate": "Confirm organization policy and the session that will run the server.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "github-mcp",
+        "github-plugins"
+      ]
+    },
+    {
+      "id": "github-copilot-cloud",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "GitHub Copilot cloud agent",
+      "host": "repository · cloud",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "A repository admin configures MCP and an explicit read-only tool list.",
+      "gate": "Tools can run autonomously. Remote OAuth is unavailable for repo and custom agent MCP settings.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "github-cloud",
+        "github-mcp"
+      ]
+    },
+    {
+      "id": "github-copilot-chat",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "GitHub Copilot Chat",
+      "host": "GitHub.com",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "UNKNOWN",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Custom Hireex MCP registration in GitHub.com chat is UNKNOWN.",
+      "gate": "Repository cloud-agent settings do not establish chat access.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "github-mcp"
+      ]
+    },
+    {
+      "id": "vscode",
+      "group": "Microsoft, GitHub and VS Code",
+      "product": "VS Code",
+      "host": "local agent session",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Check chat.plugins.enabled and the selected agent. Local plugin registration is experimental.",
+      "gate": "Inspect the effective tool list. A remote workspace can change the execution host.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "vscode-plugins",
+        "vscode-mcp",
+        "github-mcp",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "mistral-work",
+      "group": "Other assistants",
+      "product": "Mistral Vibe Work (formerly Le Chat)",
+      "host": "web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Account owner is admin by default on Free and Pro",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Connectors → Add Connector → Custom MCP Connector. Review per-function access.",
+      "gate": "The guide excludes dynamic tool discovery. Check the exposed snapshot before testing.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "mistral-work",
+        "mistral-vibe"
+      ]
+    },
+    {
+      "id": "mistral-code",
+      "group": "Other assistants",
+      "product": "Mistral Vibe Code CLI",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Use vibe mcp add or mcp_servers in config.toml.",
+      "gate": "Review tool permissions after connecting.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "mistral-code"
+      ]
+    },
+    {
+      "id": "manus",
+      "group": "Other assistants",
+      "product": "Manus",
+      "host": "Connectors · hosted task",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Use Custom MCP with a remote URL.",
+      "gate": "Command and JSON options exist. Their execution location is UNKNOWN.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "manus"
+      ]
+    },
+    {
+      "id": "genspark",
+      "group": "Other assistants",
+      "product": "Genspark Super Agent",
+      "host": "web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Check custom MCP policy in the target workspace.",
+      "gate": "Custom servers are mentioned. Exact onboarding route and transport UNKNOWN.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "genspark",
+        "genspark-agent"
+      ]
+    },
+    {
+      "id": "qwen-web",
+      "group": "Other assistants",
+      "product": "Qwen Chat",
+      "host": "web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "UNKNOWN",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Custom server setup UNKNOWN.",
+      "gate": "Check the chat product directly. Qwen Code evidence does not transfer.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "qwen-chat"
+      ]
+    },
+    {
+      "id": "qwen-code",
+      "group": "Other assistants",
+      "product": "Qwen Code",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Use qwen mcp add or mcpServers in settings.json.",
+      "gate": "Stdio defaults to legacy initialization. Automatic protocol negotiation is opt-in.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "qwen-code"
+      ]
+    },
+    {
+      "id": "deepseek-chat",
+      "group": "Other assistants",
+      "product": "DeepSeek Chat",
+      "host": "web",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "UNKNOWN",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Custom server setup UNKNOWN.",
+      "gate": "Check Chat separately from Harness and the model API.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "deepseek"
+      ]
+    },
+    {
+      "id": "deepseek-harness",
+      "group": "Other assistants",
+      "product": "DeepSeek Harness",
+      "host": "local DSH runtime",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "Public preview",
+      "region": "Worldwide",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Review the generic dsh-mcp-client configuration in a Cordis overlay.",
+      "gate": "The memory examples describe client wiring only. The built-in computer-use server has a different role.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "deepseek-mcp",
+        "deepseek-harness"
+      ]
+    },
+    {
+      "id": "cursor-editor",
+      "group": "Editors and coding agents",
+      "product": "Cursor",
+      "host": "local editor",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Use a project .cursor/mcp.json. Check the server command before launch.",
+      "gate": "The client index’s setup link now opens Grok Build docs. Verify the editor build.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "cursor-config",
+        "agent-plugins-clients",
+        "grok-build"
+      ]
+    },
+    {
+      "id": "cursor-cloud",
+      "group": "Editors and coding agents",
+      "product": "Grok Build Cloud Agents",
+      "host": "hosted worker",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "remote-mcp"
+      ],
+      "setup": "Use the web or team server settings.",
+      "gate": "Hosted workers ignore the local .cursor/mcp.json. Check cloud reachability.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "grok-build-mcp"
+      ]
+    },
+    {
+      "id": "jetbrains-ai",
+      "group": "Editors and coding agents",
+      "product": "JetBrains AI Assistant",
+      "host": "IDE · local",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Settings → Tools → AI Assistant → Model Context Protocol. Add a server.",
+      "gate": "Admins can restrict additions. The IDE’s built-in MCP server has the reverse role.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "jetbrains"
+      ]
+    },
+    {
+      "id": "kiro-ide",
+      "group": "Editors and coding agents",
+      "product": "Kiro",
+      "host": "IDE",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Review the MCP configuration or install a Power. Inspect tools after activation.",
+      "gate": "Powers load on demand. Verify routing even after installation.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kiro-mcp",
+        "kiro-powers",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "kiro-cli",
+      "group": "Editors and coding agents",
+      "product": "Kiro",
+      "host": "terminal",
+      "version": "v3",
+      "version_basis": "Powers support in CLI",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Inspect the MCP configuration in a CLI session.",
+      "gate": "Powers require CLI v3. Check which components are active.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kiro-powers",
+        "kiro-mcp",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "kiro-web-mobile",
+      "group": "Editors and coding agents",
+      "product": "Kiro",
+      "host": "web or mobile session",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "remote-mcp",
+        "sse"
+      ],
+      "setup": "Check the session host. For a remote OAuth service use the Power’s Authorize action.",
+      "gate": "Direct JSON OAuth settings are ignored here. Verify the process location independently.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "kiro-mcp",
+        "kiro-powers",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "devin-cli",
+      "group": "Editors and coding agents",
+      "product": "Devin CLI",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Inspect a local plugin before using devin plugins install --local.",
+      "gate": "Devin and Claude manifests take precedence over root plugin.json. Check the actual server.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "devin-cli",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "devin-desktop",
+      "group": "Editors and coding agents",
+      "product": "Devin Desktop",
+      "host": "desktop",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "LIMITED",
+      "transports": [
+        "UNKNOWN"
+      ],
+      "setup": "Inspect plugin components in a new local agent session.",
+      "gate": "Plugin availability is documented. Verify the exact desktop transport and scope.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "devin-cli"
+      ]
+    },
+    {
+      "id": "devin-cloud",
+      "group": "Editors and coding agents",
+      "product": "Devin",
+      "host": "cloud session",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Customize → MCPs → New MCP. Test a command-based server inside the session.",
+      "gate": "Personal servers and organization-wide additions have different permissions.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "devin-cloud",
+        "devin-cli"
+      ]
+    },
+    {
+      "id": "openclaw",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "OpenClaw",
+      "host": "embedded agent · Gateway host",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Inspect the bundle format and start a new session. Check effective agent settings.",
+      "gate": "Bundle tools can reach messaging profiles. Isolate the test and disable outbound channels.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openclaw",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "hermes",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "Hermes Agent",
+      "host": "local CLI",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Review the installed directory before explicitly enabling the portable package.",
+      "gate": "Server names can collide with config.yaml entries. Confirm the tool’s origin.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "hermes",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "nanoclaw",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "NanoClaw",
+      "host": "agent container",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Review the plugin as a template. Check executables and dependencies inside the container.",
+      "gate": "Container loopback is separate from a desktop app on the host.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "nanoclaw",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "openhands",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "OpenHands",
+      "host": "agent runtime",
+      "version": "openhands-sdk 1.49.2+",
+      "version_basis": "Published Agent Plugins support floor",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http"
+      ],
+      "setup": "Install a reviewed package from a local directory and inspect loading decisions.",
+      "gate": "Root plugin.json takes precedence. Legacy SSE entries are skipped.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "openhands",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "command-code",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "Command Code",
+      "host": "local terminal",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Inspect with cmd plugins list before testing a trusted --plugin-dir.",
+      "gate": "Loaded stdio commands start automatically with the user’s privileges.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "command-code",
+        "agent-plugins-clients"
+      ]
+    },
+    {
+      "id": "open-webui",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "Open WebUI",
+      "host": "server backend",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "streamable-http"
+      ],
+      "setup": "Admin Settings → Integrations → Tools → MCP. Enable it for the chat.",
+      "gate": "The backend must reach Streamable HTTP. Native support excludes stdio and legacy SSE.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "open-webui"
+      ]
+    },
+    {
+      "id": "open-webui-tether",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "Open WebUI Tether",
+      "host": "local desktop",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Check Tether Settings → Integrations on the computer running the server.",
+      "gate": "Local MCP commands run outside the optional terminal sandbox.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "tether",
+        "open-webui"
+      ]
+    },
+    {
+      "id": "librechat",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "LibreChat",
+      "host": "self-hosted backend",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "stdio",
+        "streamable-http",
+        "sse"
+      ],
+      "setup": "Configure mcpServers in librechat.yaml on the runtime host.",
+      "gate": "Process-backed entries require the YAML file. The admin API rejects them.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "librechat"
+      ]
+    },
+    {
+      "id": "lm-studio",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "LM Studio",
+      "host": "desktop chat",
+      "version": "0.3.17 (b10)+",
+      "version_basis": "Published local and remote MCP support floor",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp",
+        "remote-mcp"
+      ],
+      "setup": "Program → Install → Edit mcp.json. Check the selected model and tool.",
+      "gate": "Test routing with a tool-capable local model.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "lm-studio"
+      ]
+    },
+    {
+      "id": "anythingllm-desktop",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "AnythingLLM",
+      "host": "desktop",
+      "version": "1.8.0+",
+      "version_basis": "Published desktop MCP support floor",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Review plugins/anythingllm_mcp_servers.json before opening Agent Skills.",
+      "gate": "Opening Agent Skills or invoking @agent can start configured commands.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "anythingllm-desktop"
+      ]
+    },
+    {
+      "id": "anythingllm-docker",
+      "group": "Agent runtimes and self-hosted chat",
+      "product": "AnythingLLM",
+      "host": "self-hosted Docker",
+      "version": "UNKNOWN",
+      "version_basis": "UNKNOWN",
+      "plan": "UNKNOWN",
+      "region": "UNKNOWN",
+      "host_mcp_docs": "DOCUMENTED",
+      "transports": [
+        "local-mcp"
+      ],
+      "setup": "Check the configured server command inside the container.",
+      "gate": "The Docker guide excludes AnythingLLM Cloud. Container paths and loopback are separate.",
+      "hireex_install": "UNKNOWN",
+      "hireex_tool_call": "UNKNOWN",
+      "assistant_selection": "UNKNOWN",
+      "job_journey": "UNKNOWN",
+      "public_distribution": "UNKNOWN",
+      "sources": [
+        "anythingllm-docker"
+      ]
+    }
+  ],
+  "sources": {
+    "agent-plugins-spec": "https://agent-plugins.org/specification",
+    "agent-plugins-clients": "https://agent-plugins.org/compatible-clients",
+    "mcp-versioning": "https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning",
+    "openai-custom": "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
+    "openai-desktop": "https://developers.openai.com/plugins/deploy/desktop-only",
+    "openai-plugins": "https://learn.chatgpt.com/docs/plugins",
+    "openai-directory": "https://help.openai.com/en/articles/20001256-plugins-in-chatgpt",
+    "openai-work": "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex",
+    "openai-codex-plans": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+    "openai-codex-mcp": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+    "openai-connect": "https://developers.openai.com/api/docs/guides/custom-mcp-server",
+    "openai-packaging": "https://developers.openai.com/plugins/build/plugins",
+    "claude-platforms": "https://claude.com/docs/plugins/platform-support",
+    "claude-extensions": "https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop",
+    "claude-code-mcp": "https://code.claude.com/docs/en/mcp",
+    "claude-cowork": "https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile",
+    "claude-code-plans": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan",
+    "claude-code-teams": "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan",
+    "claude-connectors": "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+    "claude-regions": "https://support.claude.com/en/articles/8461763-where-can-i-access-claude",
+    "claude-duet": "https://support.claude.com/en/articles/17631495-get-started-with-claude-duet",
+    "gemini-apps": "https://support.google.com/gemini/answer/17209137?hl=en",
+    "gemini-https": "https://developers.google.com/connected-apps/gpc/prerequisites",
+    "gemini-cli": "https://geminicli.com/docs/tools/mcp-server/",
+    "gemini-migration": "https://geminicli.com/",
+    "antigravity": "https://antigravity.google/docs/plugins/",
+    "kimi-plugins": "https://www.kimi.com/en/help/plugins-and-skills/overview",
+    "kimi-builder": "https://www.kimi.com/en/help/plugins-and-skills/create",
+    "kimi-code": "https://www.kimi.com/code/docs/en/kimi-code-cli/customization/mcp",
+    "zcode-mcp": "https://zcode.z.ai/en/docs/mcp-services",
+    "zcode-models": "https://zcode.z.ai/en/docs/configuration",
+    "zai-chat": "https://chat.z.ai/",
+    "perplexity-import": "https://www.perplexity.ai/help-center/en/articles/2026100802-create-or-upload-a-custom-plugin",
+    "perplexity-mcp": "https://www.perplexity.ai/en-GB/hub/blog/mcp-tools",
+    "perplexity-plans": "https://www.perplexity.ai/changelog/what-we-shipped---march-13-2026",
+    "grok-web": "https://docs.grok.com/grok/connectors",
+    "grok-bot": "https://docs.grok.com/grok-bot/mcp",
+    "grok-bot-plans": "https://docs.grok.com/grok-bot/faq",
+    "cursor-config": "https://cursor.com/guides/coding-agent-mcp",
+    "grok-build": "https://docs.grok.com/build/agents-window/plugins",
+    "github-plugins": "https://docs.github.com/en/copilot/concepts/customizations/plugins",
+    "github-mcp": "https://docs.github.com/en/copilot/concepts/customizations/mcp?tool=webui",
+    "github-cloud": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/configure-mcp-servers",
+    "vscode-plugins": "https://code.visualstudio.com/docs/agent-customization/agent-plugins",
+    "m365-agent": "https://learn.microsoft.com/en-us/plugins/overview-plugins",
+    "copilot-personal": "https://support.microsoft.com/en-us/microsoft-copilot/connecting-microsoft-copilot-to-other-services",
+    "copilot-studio": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/mcp-add-existing-server-to-agent",
+    "copilot-orchestration": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/agent-extend-action-mcp",
+    "microsoft-costs": "https://learn.microsoft.com/en-us/plugins/cost-considerations",
+    "microsoft-licenses": "https://learn.microsoft.com/en-us/plugins/prerequisites",
+    "mistral-work": "https://docs.mistral.ai/vibe/work/web/connectors/mcp-connectors",
+    "mistral-vibe": "https://help.mistral.ai/en/articles/682992-le-chat-is-now-vibe",
+    "mistral-code": "https://docs.mistral.ai/vibe/code/cli/mcp-servers",
+    "manus": "https://www.manus.im/features/connectors",
+    "genspark": "https://www.genspark.ai/helpcenter/connectors-and-integrations",
+    "genspark-agent": "https://www.genspark.ai/helpcenter/super-agent",
+    "jetbrains": "https://www.jetbrains.com/help/ai-assistant/mcp.html",
+    "kiro-powers": "https://kiro.dev/docs/powers/",
+    "devin-cli": "https://docs.devin.ai/cli/extensibility/plugins/overview",
+    "devin-cloud": "https://docs.devin.ai/work-with-devin/mcp",
+    "openclaw": "https://docs.openclaw.ai/plugins/bundles",
+    "hermes": "https://hermesagent.com/docs/developer-guide/plugins",
+    "nanoclaw": "https://github.com/nanocoai/nanoclaw/blob/main/docs/templates.md",
+    "openhands": "https://docs.openhands.dev/overview/agent-plugins",
+    "command-code": "https://commandcode.ai/docs/plugins",
+    "qwen-code": "https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/",
+    "qwen-chat": "https://chat.qwen.ai/",
+    "deepseek": "https://www.deepseek.com/",
+    "deepseek-harness": "https://www.deepseek.com/en/harness/",
+    "deepseek-mcp": "https://deepseek-harness.github.io/deepseek-harness/en/guide/mcp-memory",
+    "open-webui": "https://docs.openwebui.com/features/tools/mcp/",
+    "tether": "https://docs.openwebui.com/ecosystem/tether/",
+    "librechat": "https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/mcp_servers",
+    "lm-studio": "https://lmstudio.ai/docs/app/mcp",
+    "anythingllm-desktop": "https://docs.anythingllm.com/mcp-compatibility/desktop",
+    "anythingllm-docker": "https://docs.anythingllm.com/mcp-compatibility/docker",
+    "claude-desktop": "https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors",
+    "grok-build-mcp": "https://docs.grok.com/build/agents-window/mcp",
+    "claude-manifest": "https://code.claude.com/docs/en/plugins/manifest-reference",
+    "kiro-mcp": "https://kiro.dev/docs/mcp/",
+    "antigravity-build": "https://antigravity.google/docs/build-plugins/",
+    "vscode-mcp": "https://code.visualstudio.com/docs/agent-customization/mcp-servers"
+  }
+}
