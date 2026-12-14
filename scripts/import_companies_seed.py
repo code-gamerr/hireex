@@ -13,8 +13,8 @@ Usage::
 
 The script intentionally lives outside the migration so the deploy
 artefact stays decoupled from the operator's local dataset clone.
-See ``dev/runbooks/data-sources.md`` for the schema mapping and the
-re-pull cadence.
+This legacy source-only importer is not included in the current wheel or
+Lite image. See ``docs/legacy-company-seed.md`` for its data boundaries.
 """
 
 from __future__ import annotations
@@ -23,13 +23,11 @@ import argparse
 import asyncio
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
-
-from core.db.engine import get_session
 
 logger = logging.getLogger("import_companies_seed")
 
@@ -99,20 +97,44 @@ def _row_from_json(cp_number: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Project an upstream JSON object onto the SQL parameter dict.
 
     All ATS handle / id columns may be ``None``; the upsert tolerates
-    NULLs and only the ``cp_number`` + ``name`` are required. The
+    NULLs; ``cp_number``, a nonblank name and explicit activity are required. The
     ``addresses`` column is serialised to a JSON string so the JSONB
     cast in the SQL above is the single normalisation point.
     """
+    if not isinstance(payload, dict) or not isinstance(payload.get("isActive"), bool):
+        raise ValueError("isActive must be an explicit JSON boolean")
+    if not (cp_number.isascii() and cp_number.isdecimal() and len(cp_number) <= 16):
+        raise ValueError("company number must contain 1 to 16 ASCII digits")
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("name must be a nonblank string")
+    multinational = payload.get("isMultinational", False)
+    if not isinstance(multinational, bool):
+        raise ValueError("isMultinational must be a JSON boolean")
     out: dict[str, Any] = {"cp_number": cp_number}
     for col, key in _FIELD_MAP:
         out[col] = payload.get(key)
     addresses = payload.get("addresses")
     out["addresses"] = (
-        json.dumps(addresses, ensure_ascii=False) if addresses is not None else None
+        json.dumps(addresses, ensure_ascii=False, allow_nan=False)
+        if addresses is not None else None
     )
-    out["is_multinational"] = bool(payload.get("isMultinational", False))
-    out["is_active"] = bool(payload.get("isActive", True))
+    out["is_multinational"] = multinational
+    out["is_active"] = payload["isActive"]
     return out
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError("nonfinite JSON number")
 
 
 async def import_directory(
@@ -130,12 +152,16 @@ async def import_directory(
     ``is_active=FALSE`` for every row whose ``cp_number`` was NOT
     present in this run. Upstream techmap does not emit delete
     tombstones, so the diff is the only signal that a company has
-    shut down.
+    disappeared from a complete import. A missing record alone does not
+    establish that the company shut down. Any unreadable or invalid company
+    file suppresses this removal-marking step while valid rows still update.
     """
     files = sorted(source.glob("*.json"))
     if not files:
         logger.warning("import_companies_seed.no_files dir=%s", source)
         return 0
+
+    from core.db.engine import get_session
 
     logger.info(
         "import_companies_seed.start dir=%s files=%d batch=%d mark_removed=%s",
@@ -147,33 +173,45 @@ async def import_directory(
     total = 0
     batch: list[dict[str, Any]] = []
     seen: set[str] = set()
+    complete = True
     async with get_session() as session:
         for path in files:
             cp_number = path.stem
-            if not cp_number or not cp_number.isdigit():
-                logger.debug("skip non-numeric filename=%s", path.name)
+            if not (cp_number.isascii() and cp_number.isdecimal() and len(cp_number) <= 16):
+                complete = False
+                logger.warning("skip invalid company filename=%s", path.name)
                 continue
             try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+                payload = json.loads(
+                    path.read_text(encoding="utf-8"),
+                    object_pairs_hook=_unique_object,
+                    parse_constant=_reject_constant,
+                )
+            except (OSError, UnicodeError, ValueError) as exc:
+                complete = False
                 logger.warning("skip bad file=%s err=%s", path.name, exc)
                 continue
-            if not payload.get("name"):
-                logger.debug("skip nameless file=%s", path.name)
+            try:
+                row = _row_from_json(cp_number, payload)
+            except ValueError as exc:
+                complete = False
+                logger.warning("skip invalid file=%s err=%s", path.name, exc)
                 continue
             seen.add(cp_number)
-            batch.append(_row_from_json(cp_number, payload))
+            batch.append(row)
             if len(batch) >= batch_size:
                 await session.execute(_UPSERT_SQL, batch)
                 await session.commit()
                 total += len(batch)
-                batch.clear()
+                batch = []
         if batch:
             await session.execute(_UPSERT_SQL, batch)
             await session.commit()
             total += len(batch)
 
-        if mark_removed and seen:
+        if mark_removed and not complete:
+            logger.warning("import_companies_seed.removal_skipped incomplete_source")
+        if mark_removed and complete and seen:
             # Flip is_active=FALSE for rows missing from this import. We
             # never DELETE — provenance for any `job_listings` rows that
             # reference these companies must survive a tombstone.

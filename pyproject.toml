@@ -103,6 +103,7 @@ python_files = [
     "test_boot.py",
     "test_clean_room_scanner.py",
     "test_company_packs.py",
+    "test_company_seed_validation.py",
     "test_config.py",
     "test_cv_integration.py",
     "test_deploy_contract.py",

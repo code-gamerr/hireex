@@ -1147,8 +1147,9 @@ class ScoreReuseAudit(SQLModel, table=True):
 class CompaniesSeed(SQLModel, table=True):
     """Seed table of Israeli tech companies (MT-360).
 
-    Sourced from ``mluggy/techmap`` (MIT-licensed); ~7,950 active
-    companies geocoded against ``ica.justice.gov.il``. Keyed on
+    Sourced from ``mluggy/techmap`` under the Open Database License
+    (ODbL 1.0; see its LICENSE.txt). The original import documented
+    approximately 7,950 active companies; this is not a live count. Keyed on
     ``cp_number`` (ח.פ — the 9-digit Israeli company-registry id),
     which is also the upstream JSON filename. ATS handle columns
     (``greenhouse_id`` / ``lever_id`` / ``breezy_id`` / ``comeet_id``)
@@ -1156,8 +1157,7 @@ class CompaniesSeed(SQLModel, table=True):
     ingest planner prefers a canonical JD-listing URL over a Tavily
     fan-out when both are available.
 
-    See ``dev/runbooks/data-sources.md`` for the import script and
-    re-pull cadence.
+    See ``docs/legacy-company-seed.md`` for import boundaries and validation.
     """
 
     __tablename__ = "companies_seed"
