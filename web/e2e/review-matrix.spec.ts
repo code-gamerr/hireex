@@ -285,6 +285,7 @@ for (const size of dimensions.filter(size => !size.touch)) {
         await tabTo(page, page.getByTestId("workbench-view-all"), "Shift+Tab");
         const next = locale === "he" ? "ArrowLeft" : "ArrowRight";
         await page.keyboard.press(next);
+        await expect(page.getByTestId("workbench-view-review")).toBeFocused();
         await page.keyboard.press(next);
         await expect(saved).toBeFocused();
         await page.keyboard.press("Enter");
