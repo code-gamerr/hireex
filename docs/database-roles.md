@@ -1,17 +1,37 @@
-# Database roles
+# PostgreSQL roles in Hireex
 
-The baseline migration (`baseline_0001`) sets up three kinds of database access.
+The [Lite entrypoint](../deploy/lite/entrypoint.sh) provisions the database
+before the app starts. The [application](../app/main.py) runs Alembic migrations
+using the configured connection and switches roles for runtime transactions.
 
-| Role | Used by | Privileges |
-|---|---|---|
-| Database owner (the role that runs `alembic upgrade head`) | Migrations and maintenance | Owns every object in the schema. |
-| `app_user_login` | The API and the discovery worker at runtime | Read and write on every application table and sequence, granted through default privileges, so tables added by later migrations are covered too. |
-| `app_admin` | Reserved | No table privileges. |
+| PostgreSQL role in Lite | Responsibility |
+|---|---|
+| `postgres` | Initializes the embedded cluster, provisions roles and the database, and installs the vector extension. |
+| `hireex` | Login and database owner in Lite. Runs migrations and can switch to `hireex_app`. |
+| `hireex_app` | Non-login runtime role. Migrations grant access to specific tables, sequences and functions. |
 
-## Maintenance
+## Provisioning and readiness
 
-Run maintenance tasks (migrations, backfills, manual SQL, backups) as the database owner role. `app_admin` has no table privileges by design, so a connection as `app_admin` cannot read or change application data.
+The migration chain starts with [0001_identity](../migrations/versions/0001_identity.py).
+[0005_jobs](../migrations/versions/0005_jobs.py) creates `hireex_app` if needed,
+checks its attributes and grants membership to the migration user if missing.
+An existing role with `LOGIN`, `SUPERUSER` or `BYPASSRLS` is rejected.
 
-## Row-level security
+For an external PostgreSQL setup, provision the group role and membership
+in advance or give the migration user the rights to create and grant them.
+The connection must be able to switch to the runtime role. A failed migration
+or database startup check leaves `GET /api/healthz` unready.
 
-Row-level security is enabled and forced on the per-user tables. `app_user_login` currently keeps its `BYPASSRLS` attribute, as before the baseline: the per-user policies are in place, and the API narrows queries by user in code. Making the policies bind the API role directly is planned as a separate change with a Postgres test sweep of every route.
+## Data access
+
+[Runtime sessions](../app/db.py) use `SET LOCAL ROLE hireex_app`.
+For user-scoped work, `session_scope(user_id=...)` sets `app.current_user_id`
+for that transaction. PostgreSQL row-level policies use this identity for
+records such as settings and job actions. [Authentication and admin policies](../migrations/versions/0013_auth.py)
+also cover session lookup and authorized management operations.
+
+The application role can read shared `job_postings` and `job_duplicate_links`.
+It writes them through the [ingestion functions](../migrations/versions/0006_ingest.py)
+`upsert_job_posting` and `link_job_duplicate`. See
+[shared and private data](multi-tenancy.md) and the
+[PostgreSQL tests](../tests/test_job_persistence.py).
