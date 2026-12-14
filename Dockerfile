@@ -9,8 +9,8 @@
 # `pnpm install --frozen-lockfile`) and contains no `.env`, key, or user data.
 # Startup performs no outbound request; all services bind 127.0.0.1.
 
-ARG NODE_IMAGE=node:22-bookworm-slim
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 ARG UV_VERSION=0.11.3
 ARG HIREEX_BUILD_SHA=dev
 
@@ -38,7 +38,14 @@ ARG HIREEX_BUILD_SHA=dev
 ARG UV_VERSION=0.11.3
 ARG DEBIAN_FRONTEND=noninteractive
 
-RUN pip install --no-cache-dir "uv==${UV_VERSION}"
+# Update these PyPI wheel hashes with UV_VERSION (Bookworm amd64, arm64).
+RUN printf '%s %s %s\n' \
+        "uv==${UV_VERSION}" \
+        '--hash=sha256:0fde893b5ab9f6997fe357138e794bac09d144328052519fbbe2e6f72145e457' \
+        '--hash=sha256:45006bcd9e8718248a23ab81448a5beb46a72a9dd508e3212d6f3b8c63aeb88a' \
+        > /tmp/uv-requirements.txt \
+    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/uv-requirements.txt \
+    && rm /tmp/uv-requirements.txt
 
 # PostgreSQL 17 and pgvector come from the official PGDG suite for bookworm;
 # Redis is the Debian bookworm package. gosu drops the application process to

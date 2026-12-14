@@ -1,10 +1,13 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+const output = process.env.NEXT_OUTPUT;
+
 const nextConfig: NextConfig = {
-  output: process.env.NEXT_OUTPUT === "export" ? "export" : undefined,
+  output: output === "export" || output === "standalone" ? output : undefined,
   turbopack: {
-    root: path.resolve(__dirname, "../../.."),
+    // Keep standalone/server.js at the root copied into the web image.
+    root: output === "standalone" ? __dirname : path.resolve(__dirname, "../../.."),
   },
   experimental: {
     globalNotFound: true,

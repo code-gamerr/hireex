@@ -1,4 +1,6 @@
-FROM node:22-alpine AS base
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS node
+
+FROM node AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
@@ -11,15 +13,17 @@ RUN pnpm install --frozen-lockfile
 FROM base AS builder
 WORKDIR /app/web
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_OUTPUT=standalone
 # Empty default lets deployments proxy the API at the same origin (/api or Caddy)
 # rather than baking http://localhost:8000 into a VPS image.
 ARG NEXT_PUBLIC_API_BASE=""
 ENV NEXT_PUBLIC_API_BASE=$NEXT_PUBLIC_API_BASE
 COPY --from=deps /app/web/node_modules ./node_modules
 COPY web/ .
+COPY docs/legal /app/docs/legal
 RUN pnpm run build
 
-FROM node:22-alpine AS runner
+FROM node AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
@@ -28,6 +32,8 @@ RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
 COPY --from=builder --chown=nextjs:nodejs /app/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/web/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/web/public ./public
 USER nextjs
+RUN test -s server.js
 EXPOSE 3000
 CMD ["node", "server.js"]
