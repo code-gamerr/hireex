@@ -97,6 +97,21 @@ it("does not transfer a file to the demo", async () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it.each(["en", "ru", "he"] as const)("explains an unsupported board region in %s", async (locale) => {
+  const fetchMock = vi.fn(async () => Response.json(
+    { detail: { reason: "unsupported_board_region" } }, { status: 422 },
+  ));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  const c = copy[locale];
+  render(<CompanyPack locale={locale} disabled={false} reload={vi.fn()} />);
+  await user.upload(screen.getByLabelText(c.file), example());
+  await user.click(screen.getByText(c.review));
+  expect(await screen.findByRole("alert")).toHaveTextContent(c.unsupportedRegion);
+  expect(screen.queryByLabelText(c.trust)).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it("names retained and rejected boards, blocks excess and confirms reactivation separately", async () => {
   const retained = Array.from({ length: 19 }, (_, i) => "old-" + i);
   const loaded = {

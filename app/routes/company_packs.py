@@ -12,7 +12,13 @@ from app.demo import require_not_demo
 from app.settings_store import MAX_BOARD_TOKENS, UserSettings
 from app.tables.identity import User
 from domain.packs.format import MAX_BYTES, PackError, Scope, SourceEntry, read_pack_bytes
-from domain.packs.sources import ImportCounts, Selection, import_sources, inspect_sources
+from domain.packs.sources import (
+    ImportCounts,
+    Selection,
+    UnsupportedBoardRegion,
+    import_sources,
+    inspect_sources,
+)
 
 router = APIRouter(prefix="/api/settings/company-pack")
 NO_STORE = {"Cache-Control": "no-store"}
@@ -75,7 +81,12 @@ async def _validated(request: Request) -> tuple[Preview, list[SourceEntry]]:
         raise HTTPException(422, str(error), headers=NO_STORE) from error
     if not all(isinstance(item, SourceEntry) for item in pack.entries):
         raise HTTPException(422, "Use a company boards file only.", headers=NO_STORE)
-    _, valid = inspect_sources(pack, Selection())
+    try:
+        _, valid = inspect_sources(pack, Selection())
+    except UnsupportedBoardRegion as error:
+        raise HTTPException(
+            422, {"reason": "unsupported_board_region"}, headers=NO_STORE
+        ) from error
     unique = {(item.adapter, item.slug): item for item in valid}
     boards = [Board(adapter=a, slug=s) for a, s in unique]
     preview = Preview(

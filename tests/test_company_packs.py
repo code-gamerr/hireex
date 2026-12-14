@@ -13,7 +13,8 @@ from app.auth import identity
 from app.demo import is_blocked
 from app.routes.company_packs import router
 from app.settings_store import UserSettings
-from domain.packs.format import MAX_BYTES, build_pack, canonical
+from domain.packs.format import MAX_BYTES, PackError, build_pack, canonical, read_pack_bytes
+from domain.packs.sources import import_sources
 
 URL = "/api/settings/company-pack/"
 HEADERS = {"Content-Type": "application/json"}
@@ -154,6 +155,29 @@ async def test_signed_mixed_file_does_not_trigger_job_fetch() -> None:
             assert result.status_code == 422
             assert "company boards file only" in result.json()["detail"]
     assert store.writes == 0
+
+
+@pytest.mark.parametrize(
+    "adapter, region",
+    [("lever", "eu"), ("lever", "EU"), ("lever", "us"), ("lever", "unknown"), ("greenhouse", "eu")],
+)
+async def test_unsupported_board_region_stops_preview_and_import(adapter: str, region: str) -> None:
+    store = Memory()
+    board = {"kind": "source", "adapter": adapter, "slug": "Synthetic-Case"}
+    body = canonical(
+        build_pack(Ed25519PrivateKey.generate(), SCOPE, [board, board | {"region": region}])
+    )
+    async with fixture(store) as client:
+        for action in ("preview", "import"):
+            result = await client.post(URL + action, content=body)
+            assert result.status_code == 422
+            assert result.json()["detail"]["reason"] == "unsupported_board_region"
+        changed = await client.post(URL + "preview", content=body.replace(b"Case", b"case"))
+        assert "signature" in changed.json()["detail"]
+    with pytest.raises(PackError, match="Unsupported board hosting region"):
+        await import_sources(store, store.user_id, read_pack_bytes(body).entries)
+    assert store.writes == 0
+    assert store.settings == UserSettings()
 
 
 async def test_full_source_rejects_entire_selection_and_requires_reactivation_consent() -> None:
