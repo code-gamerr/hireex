@@ -288,15 +288,18 @@ for (const size of dimensions.filter(size => !size.touch)) {
         await expect(page.getByTestId("workbench-view-review")).toBeFocused();
         await page.keyboard.press(next);
         await expect(saved).toBeFocused();
-        await page.keyboard.press("Enter");
+        // Read the tab's response before reload can invalidate its body, then check the new document's request.
+        const expectSavedResponse = async () => {
+          const response = await page.waitForResponse(r => {
+            const url = new URL(r.url());
+            return url.pathname === "/api/jobs" && url.searchParams.get("action") === "saved"
+              && url.searchParams.get("archived") === "false" && url.searchParams.get("q") === "Platform";
+          });
+          expect((await response.json()).items).toMatchObject([{ id: posting.id, action: "saved" }]);
+        };
+        await Promise.all([expectSavedResponse(), page.keyboard.press("Enter")]);
         await expect(page).toHaveURL(/view=saved/);
-        const response = page.waitForResponse(r => {
-          const url = new URL(r.url());
-          return url.pathname === "/api/jobs" && url.searchParams.get("action") === "saved"
-            && url.searchParams.get("archived") === "false" && url.searchParams.get("q") === "Platform";
-        });
-        await page.reload();
-        expect((await (await response).json()).items).toMatchObject([{ id: posting.id, action: "saved" }]);
+        await Promise.all([expectSavedResponse(), page.reload()]);
         await expect(saved).toHaveAttribute("aria-selected", "true");
         await expect(search).toHaveValue("Platform");
         await tabTo(page, trigger);
