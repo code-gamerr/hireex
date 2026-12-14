@@ -10,6 +10,7 @@ RUN pnpm install --frozen-lockfile
 
 FROM base AS builder
 WORKDIR /app/web
+ENV NEXT_TELEMETRY_DISABLED=1
 # Empty default lets deployments proxy the API at the same origin (/api or Caddy)
 # rather than baking http://localhost:8000 into a VPS image.
 ARG NEXT_PUBLIC_API_BASE=""
