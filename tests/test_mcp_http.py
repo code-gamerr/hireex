@@ -19,13 +19,15 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from unittest.mock import AsyncMock, MagicMock, Mock
+from uuid import UUID, uuid4
 
 import httpx
 import mcp.__main__ as mcp_main
 import mcp.tools as tools
 import pytest
 from mcp.client import AppApiError, HireexApiClient, validate_api_url
+from mcp.fixture_review import fixture_run_reader
 from mcp.remote_review import (
     MAX_BODY_BYTES,
     METADATA_PATH,
@@ -40,13 +42,16 @@ from mcp.server import create_server, run_stdio
 from mcp.tools import McpContext, ToolError
 
 from app.config import Settings
-from app.db import session_scope
+from app.db import Database, session_scope
 from app.main import create_app
 from app.settings_store import OnboardingPatch, SettingsPatch, SettingsStore, UserSettings
+from app.tables.discovery import DiscoveryRunRow, RunEventRow, RunNotFound
 from app.tables.identity import get_or_create_owner
-from domain.job_query import JobFilter
+from app.tables.settings import UserSettingsRow
+from domain.job_query import JobFilter, JobItem, JobPage, RunResults
 from domain.llm import LlmSettingsPatch, LlmSettingsStore
 from domain.sources.registry import AdapterEntry, register_adapter, unregister_adapter
+from test_identity_db import APP_ROLE, _create_user
 from test_identity_db import identity_database as identity_database
 from test_identity_db import postgres_database as postgres_database
 
@@ -1530,3 +1535,260 @@ async def test_remote_review_preserves_valid_ids_on_malformed_rpc(identifier: in
     for error in (response.json(), stdio):
         assert error and error["error"]["code"] == -32600
         assert error["id"] == identifier and type(error["id"]) is type(identifier)
+
+
+async def test_fixture_review_refuses_unscoped_reads_before_connecting() -> None:
+    owner, run = UUID(int=1), UUID(int=2)
+    database = Mock(spec=Database, runtime_role=None)
+    with pytest.raises(ValueError, match="hireex_app"):
+        fixture_run_reader(database=database, approved_runs={owner: run})
+    database.runtime_role = "hireex_app"
+    read = fixture_run_reader(database=database, approved_runs={owner: run})
+    query = JobFilter(action="open", archived=False, page_size=50)
+    with pytest.raises(ValueError):
+        await read(UUID(int=3), query)
+    for change in (
+        {"page": 2}, {"page_size": 51}, {"action": None}, {"action": "saved"},
+        {"archived": True}, {"sort": "recent"}, {"blocked_companies": ("Other",)},
+    ):
+        with pytest.raises(ValueError):
+            await read(owner, query.model_copy(update=change))
+    database.session_scope.assert_not_called()
+
+
+def _review_posting(name: str, company: str) -> dict[str, Any]:
+    from test_job_query import _posting
+
+    return _posting(
+        source="fixture", source_job_id=name, title=f"Engineer {name}", company=company,
+        location=None, work_type="remote", posted_at=None, collected_at=datetime.now(UTC),
+        description="private-description",
+    )
+
+
+async def test_fixture_review_binds_the_query_and_projects_a_shortlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, approved = uuid4(), uuid4()
+    mapping = {user: approved}
+    db = MagicMock(spec=Database, runtime_role=APP_ROLE)
+    session = db.session_scope.return_value.__aenter__.return_value
+    session.get = AsyncMock(return_value=UserSettingsRow(
+        user_id=user, document={"blocked_companies": ["Blocked"]},
+    ))
+    run = RunResults(
+        id=approved, status="completed", state="ok", membership_tracked=True,
+        automation_enabled=False, observed_count=1, has_failures=False,
+        heartbeat_at=None, lease_expires_at=None,
+    )
+    item = JobItem(
+        **_review_posting("shared", "Synthetic"), id=uuid4(), action="open",
+        archived=False, score=71, raw_score=95, duplicate=None,
+    )
+    page = JobPage(
+        state="ok", scope="run", run=run, page=1, page_size=50, total=1,
+        items=[item], has_next=False,
+    )
+    fetch = AsyncMock(return_value=page)
+    monkeypatch.setattr("mcp.fixture_review.query_jobs", fetch)
+    read = fixture_run_reader(database=db, approved_runs=mapping)
+    mapping.clear()
+    query = JobFilter(
+        action="open", archived=False, page_size=50, q="Engineer", company_exact="Synthetic",
+    )
+    result = await read(user, query)
+    db.session_scope.assert_called_once_with(user_id=user)
+    session.get.assert_awaited_once_with(UserSettingsRow, user)
+    fetch.assert_awaited_once_with(
+        session, user_id=user, filter=query.with_blocked(["Blocked"]), run_id=approved,
+    )
+    assert result.user_id == user and set(result.page) == {"page", "page_size", "total", "items"}
+    row, = result.page["items"]
+    assert row["id"] == str(item.id) and row["score"] == 71
+    assert set(row) == {
+        "id", "title", "company", "source", "attribution", "url", "collected_at",
+        "location", "work_type", "salary_min", "salary_max", "salary_currency",
+        "salary_period", "score", "action", "archived",
+    }
+    assert "private-" not in json.dumps(result.page)
+    for update in (
+        {"id": uuid4()}, {"status": "active"}, {"membership_tracked": False},
+        {"state": "partial", "has_failures": True}, {"observed_count": 0},
+    ):
+        fetch.return_value = page.model_copy(update={"run": run.model_copy(update=update)})
+        with pytest.raises(ValueError):
+            await read(user, query)
+    fetch.reset_mock()
+    for unavailable in (
+        None, UserSettingsRow(user_id=user, document={}),
+        UserSettingsRow(user_id=uuid4(), document={"blocked_companies": []}),
+    ):
+        session.get.return_value = unavailable
+        with pytest.raises(ValueError):
+            await read(user, query)
+    fetch.assert_not_awaited()
+
+
+@pytest.fixture
+async def review_database(identity_database: str) -> AsyncIterator[Database]:
+    from sqlalchemy import text
+
+    runtime = Database(identity_database, runtime_role=APP_ROLE)
+    try:
+        async with runtime.session_scope() as session:
+            assert await session.scalar(text("SELECT current_user")) == APP_ROLE
+            assert await session.scalar(text(
+                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname = current_user"
+            ))
+        yield runtime
+    finally:
+        await runtime.close()
+
+
+async def test_fixture_review_database_rejects_unavailable_runs_but_accepts_empty(
+    review_database: Database,
+) -> None:
+    user, other = await _create_user(), await _create_user()
+    empty, untracked, active, failed, foreign = (uuid4() for _ in range(5))
+    async with session_scope(user_id=other) as session:
+        session.add(DiscoveryRunRow(id=foreign, user_id=other, status="completed"))
+    async with session_scope(user_id=user) as session:
+        session.add_all([
+            DiscoveryRunRow(id=empty, user_id=user, status="completed"),
+            DiscoveryRunRow(
+                id=untracked, user_id=user, status="completed", membership_tracked=False,
+            ),
+            DiscoveryRunRow(id=active, user_id=user, status="queued"),
+            DiscoveryRunRow(id=failed, user_id=user, status="completed"),
+        ])
+        await session.flush()
+        session.add(RunEventRow(
+            user_id=user, run_id=failed, sequence=1, kind="transitioned",
+            severity="warning", details={"invalid": 1},
+        ))
+
+    async def read(run_id: UUID) -> ReviewPage:
+        reader = fixture_run_reader(database=review_database, approved_runs={user: run_id})
+        return await reader(user, JobFilter(action="open", archived=False, page_size=50))
+
+    with pytest.raises(ValueError, match="settings"):
+        await read(empty)
+    async with session_scope(user_id=user) as session:
+        session.add(UserSettingsRow(user_id=user, document={"blocked_companies": []}))
+    for unavailable in (foreign, uuid4()):
+        with pytest.raises(RunNotFound):
+            await read(unavailable)
+    for incomplete in (untracked, active, failed):
+        with pytest.raises(ValueError, match="Unavailable fixture run"):
+            await read(incomplete)
+    assert (await read(empty)).page == {"page": 1, "page_size": 50, "total": 0, "items": []}
+
+
+async def test_fixture_review_database_isolates_counts_cards_and_withdrawal(
+    review_database: Database,
+) -> None:
+    from plugins.hireex.tests.support import score
+
+    from app.tables.discovery import RunPostingRow
+    from app.tables.jobs import UserJobStateRow, upsert_posting
+    from domain.jobs import normalize_posting
+
+    alpha, bravo = await _create_user(), await _create_user()
+    approved = {alpha: uuid4(), bravo: uuid4()}
+    historical = uuid4()
+    seen_by_both = ["shared", "blocked", "saved", "archived"]
+    overflow = [f"outside-{n}" for n in range(51)]
+    ids: dict[str, UUID] = {}
+    async with session_scope() as session:
+        for name in [*seen_by_both, "alpha", "bravo", *overflow]:
+            company = "Hidden Labs" if name == "blocked" else "Synthetic"
+            posting = normalize_posting(_review_posting(name, company))
+            ids[name] = (await upsert_posting(session, posting)).id
+
+    for owner, run_id, names in [
+        (alpha, approved[alpha], [*seen_by_both, "alpha"]),
+        (alpha, historical, overflow),
+        (bravo, approved[bravo], [*seen_by_both, "bravo", *overflow]),
+    ]:
+        async with session_scope(user_id=owner) as session:
+            session.add(DiscoveryRunRow(id=run_id, user_id=owner, status="completed"))
+            await session.flush()
+            session.add_all([
+                RunPostingRow(
+                    user_id=owner, run_id=run_id, posting_id=ids[name],
+                    observed_at=datetime.now(UTC),
+                ) for name in names
+            ])
+            if run_id == approved[owner]:
+                blocked = ["hidden labs"] if owner == alpha else []
+                session.add(UserSettingsRow(user_id=owner, document={"blocked_companies": blocked}))
+    async with session_scope(user_id=alpha) as session:
+        session.add_all([
+            UserJobStateRow(user_id=alpha, posting_id=ids["saved"], action="saved"),
+            UserJobStateRow(user_id=alpha, posting_id=ids["archived"], archived=True),
+        ])
+    # The same user's unapproved high scores would crowd out every approved row
+    # if run membership were applied after the limit.
+    for name in overflow:
+        await score(alpha, ids[name], 99)
+    for owner, scores in [
+        (alpha, {"shared": 92, "alpha": 75}),
+        (bravo, {"bravo": 81, "shared": 41, "saved": 30, "archived": 20, "blocked": 10}),
+    ]:
+        for name, value in scores.items():
+            await score(owner, ids[name], value)
+
+    read = fixture_run_reader(database=review_database, approved_runs=approved)
+    query = JobFilter(action="open", archived=False, page_size=50)
+    left, right = await asyncio.gather(read(alpha, query), read(bravo, query))
+    assert (left.user_id, right.user_id) == (alpha, bravo)
+    assert left.page["total"] == 2
+    assert [r["id"] for r in left.page["items"]] == [str(ids[k]) for k in ("shared", "alpha")]
+    assert right.page["total"] == 56 and len(right.page["items"]) == 50
+    assert [r["id"] for r in right.page["items"][:5]] == [
+        str(ids[k]) for k in ("bravo", "shared", "saved", "archived", "blocked")
+    ]
+    assert str(ids["alpha"]) not in json.dumps(right.page)
+    assert "private-" not in json.dumps([left.page, right.page])
+
+    fixture = _SyntheticReview()
+    for token, user in (("alpha", alpha), ("bravo", bravo)):
+        fixture.grants[token] = fixture.grants[token].model_copy(
+            update={"user_id": user, "review_consent_for": user}
+        )
+
+    async def counted(user_id: UUID, query: JobFilter) -> ReviewPage:
+        fixture.reads.append((user_id, query))
+        return await read(user_id, query)
+
+    fixture.app = create_review_app(
+        origin=_ORIGIN, issuer=_ISSUER, verify=fixture.verify, read_page=counted,
+    )
+    async with fixture.client() as client:
+        responses = await asyncio.gather(*[
+            client.post(REVIEW_PATH, **_remote_call(token=token, q="Engineer"))
+            for token in ("alpha", "bravo")
+        ])
+        for response in responses:
+            assert response.status_code == 200 and "private-" not in response.text
+            assert all(str(key) not in response.text for key in (*approved, *approved.values()))
+        a, b = (response.json()["result"]["structuredContent"] for response in responses)
+        assert (a["total"], a["examined"], a["remaining"]) == (2, 2, 0)
+        assert (b["total"], b["examined"], b["remaining"]) == (56, 50, 6)
+        assert [item["score"] for item in a["items"]] == [92, 75]
+        assert [item["score"] for item in b["items"]] == [81, 41, 30]
+        assert a["next_action"] == {"kind": "verify_location", "job_id": str(ids["shared"])}
+        assert a["items"][0]["url"] == "https://boards.example.test/fixture/shared"
+        for token, total in (("alpha", 0), ("bravo", 1)):
+            result = await client.post(
+                REVIEW_PATH, **_remote_call(token=token, company="hidden labs")
+            )
+            assert result.json()["result"]["structuredContent"]["total"] == total
+        calls = len(fixture.reads)
+        masked = await client.post(REVIEW_PATH, **_remote_call(run_id=str(historical)))
+        assert masked.json()["result"]["isError"] and len(fixture.reads) == calls
+        fixture.grants["alpha"] = fixture.grants["alpha"].model_copy(
+            update={"review_consent_for": None}
+        )
+        denied = await client.post(REVIEW_PATH, **_remote_call())
+        assert denied.status_code == 403 and len(fixture.reads) == calls
