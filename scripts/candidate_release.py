@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import tomllib
@@ -48,6 +49,83 @@ def check_logs(cid):
     # The entrypoint generates 32-byte hex secrets. Keep logs out of CI output.
     logs = subprocess.check_output(["docker", "logs", cid], stderr=subprocess.STDOUT)
     assert not re.search(rb"(?i)(postgres(ql)?(\+asyncpg)?|rediss?)://|\b[\da-f]{64}\b", logs)
+
+
+def restricted_install(tag, volume, candidate):
+    # Keep the host's published port and Docker Unix socket reachable. The IP
+    # filter applies to the installer and its children, not the Docker daemon.
+    alias = f"{candidate['HIREEX_IMAGE']}:{tag}"
+    tags = docker("image", "ls", "--format", "{{.Repository}}:{{.Tag}}").splitlines()
+    assert alias not in tags, "the archive tag must be absent before installation"
+    uid = os.getuid()
+    assert uid != 0, "the archive installer must run as the unprivileged runner"
+    options = dict(
+        {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG", "CURL_HOME")},
+        HIREEX_CONTAINER=volume,
+        HIREEX_VOLUME=volume,
+        HIREEX_VERSION=tag,
+        HIREEX_PORT=str(PORT),
+        **candidate,
+    )
+    # Unsupported cgroup filtering may be ignored. Check a real listener on
+    # another local address before exec, in the same service as the installer.
+    probe = """
+import os, socket, sys
+if os.geteuid() != int(sys.argv[1]):
+    sys.exit(1)
+try:
+    socket.create_connection(("127.0.0.2", int(sys.argv[2])), timeout=3).close()
+except (TimeoutError, PermissionError):
+    print("restricted installer control passed", flush=True)
+else:
+    sys.exit(1)
+os.execv("/bin/sh", ["sh", sys.argv[3]])
+"""
+    with socket.socket() as control:
+        control.bind(("127.0.0.2", 0))
+        control.listen()
+        address = control.getsockname()
+        socket.create_connection(address, timeout=3).close()
+        launcher = ["/usr/bin/sudo", "-n", "/usr/bin/systemd-run"]
+        service = ["--quiet", "--pipe", "--wait", "--collect"]
+        properties = [
+            "--property=RuntimeMaxSec=480",
+            "--property=NoNewPrivileges=yes",
+            "--property=IPAddressDeny=any",
+            "--property=IPAddressAllow=127.0.0.1/32",
+        ]
+        command = [
+            *launcher,
+            *service,
+            *properties,
+            f"--uid={uid}",
+            f"--gid={os.getgid()}",
+            f"--working-directory={Path.cwd()}",
+            "/usr/bin/env",
+            "-i",
+            *(f"{key}={value}" for key, value in options.items()),
+            "/usr/bin/python3",
+            "-I",
+            "-c",
+            probe,
+            str(uid),
+            str(address[1]),
+            f"../{tag}.sh",
+        ]
+        try:
+            result = subprocess.run(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=510
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise RuntimeError("restricted installer service unavailable or timed out") from None
+    # The installer can emit container logs on failure. Never echo its output.
+    if "restricted installer control passed" not in result.stdout.splitlines():
+        raise RuntimeError("installer IP restriction unavailable or negative control failed")
+    if result.returncode or f"Open http://localhost:{PORT}" not in result.stdout:
+        raise RuntimeError(
+            "archive installation failed under the verified installer IP restriction"
+        )
+    print("- Installer reached the published port with only 127.0.0.1 allowed. Control denied.")
 
 
 def isolated_boot(alias, image_id, tag, commit):
@@ -152,7 +230,7 @@ def exercise(tag, commit, arch):
     wrong = "arm64" if arch == "amd64" else "amd64"
     install(tag, fresh, f"host needs linux/{wrong}", HIREEX_PLATFORM=wrong, **candidate)
     docker("image", "rm", alias)
-    install(tag, fresh, **candidate)
+    restricted_install(tag, fresh, candidate)
     assert verify(tag, commit, fresh, []) == image_id
     install(tag, fresh, f"container named {fresh} already exists", **candidate)
     request("/api/settings", {"followed_keywords": [fresh]})
