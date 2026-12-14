@@ -1,6 +1,7 @@
 """Rehearse the source Lite candidate on a disposable native image-workflow runner."""
 
 import http.client
+import ipaddress
 import json
 import os
 import platform
@@ -9,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 from uuid import uuid4
@@ -128,6 +130,43 @@ os.execv("/bin/sh", ["sh", sys.argv[3]])
     print("- Installer reached the published port with only 127.0.0.1 allowed. Control denied.")
 
 
+def loopback(cid, path, *options):
+    return docker(
+        "exec",
+        cid,
+        "curl",
+        "-q",
+        "-fs",
+        "--noproxy",
+        "*",
+        "--max-time",
+        "10",
+        *options,
+        "http://127.0.0.1:8080" + path,
+    )
+
+
+def check_boot(cid, tag, commit):
+    health = json.loads(
+        loopback(
+            cid,
+            "/api/healthz",
+            "--retry",
+            "180",
+            "--retry-connrefused",
+            "--retry-delay",
+            "1",
+            "--retry-max-time",
+            "200",
+        )
+    )
+    assert health["build"] == {"version": tag[1:], "sha": commit}
+    assert health["ready"] is True
+    assert all(health["checks"][key] is True for key in ("migrations", "database", "static"))
+    assert "Hireex" in loopback(cid, "/")
+    assert json.loads(loopback(cid, "/api/setup/status"))["first_run"] is True
+
+
 def isolated_boot(alias, image_id, tag, commit):
     # Exercise the image reloaded by install.sh, with its own anonymous /data.
     # No host port or network device beyond loopback. This proves readiness
@@ -137,31 +176,82 @@ def isolated_boot(alias, image_id, tag, commit):
         (info,) = json.loads(docker("container", "inspect", cid))
         assert info["Image"] == image_id and info["HostConfig"]["NetworkMode"] == "none"
         assert docker("exec", cid, "ls", "/sys/class/net") == "lo"
-        curl = ["exec", cid, "curl", "-fs", "--max-time", "10"]
-        base = "http://127.0.0.1:8080"
-        health = json.loads(
-            docker(
-                *curl,
-                "--retry",
-                "180",
-                "--retry-connrefused",
-                "--retry-delay",
-                "1",
-                "--retry-max-time",
-                "200",
-                base + "/api/healthz",
-            )
-        )
-        assert health["build"] == {"version": tag[1:], "sha": commit}
-        assert health["ready"] is True
-        assert all(health["checks"][key] is True for key in ("migrations", "database", "static"))
-        assert "Hireex" in docker(*curl, base + "/")
-        assert json.loads(docker(*curl, base + "/api/setup/status"))["first_run"] is True
+        check_boot(cid, tag, commit)
         check_logs(cid)
         print("- Archive boot with network none · only lo · UI and setup · startup log check")
         print("- /api/healthz · ready, migrations, database and static all true · build matched")
     finally:
         docker("stop", "-t", "60", cid)
+
+
+def bridge_counters(cid):
+    # A loopback resolver (including Docker's embedded DNS) could forward
+    # lookups outside the namespace without incrementing its eth0 counters.
+    assert set(docker("exec", cid, "ls", "/sys/class/net").split()) == {"lo", "eth0"}
+    routes = docker("exec", cid, "cat", "/proc/net/route").splitlines()
+    assert any(
+        row[0] == "eth0"
+        and row[1] == row[7] == "00000000"
+        and int(row[2], 16) != 0
+        and int(row[3], 16) & 3 == 3
+        for row in map(str.split, routes[1:])
+        if len(row) >= 8
+    ), "expected a default route through the bridge gateway"
+    config = docker("exec", cid, "cat", "/etc/resolv.conf").splitlines()
+    try:
+        servers = [
+            ipaddress.ip_address(row[1])
+            for row in map(str.split, config)
+            if row and row[0] == "nameserver"
+        ]
+    except (IndexError, ValueError):
+        raise AssertionError("invalid bridge resolver configuration") from None
+    assert any(ip.version == 4 for ip in servers), "expected an IPv4 resolver for the default route"
+    for ip in servers:
+        if ip.version == 6:
+            ip = ip.ipv4_mapped or ip
+        assert not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), "invalid resolver"
+    paths = [f"/sys/class/net/{dev}/statistics/tx_packets" for dev in ("eth0", "lo")]
+    eth, lo = map(int, docker("exec", cid, "cat", *paths).split())
+    assert eth >= 0 and lo >= 0
+    return eth, lo
+
+
+def startup_traffic(alias, image_id, tag, commit):
+    # Establish the bridge before sampling. No published ports or external
+    # probes. Observe packet counters only, not payloads or failed syscalls.
+    run = ["run", "--rm", "-d", "--pull=never"]
+    holder = docker(
+        *run, "--network=bridge", "--no-healthcheck", "--entrypoint=sleep", image_id, "300"
+    )
+    try:
+        time.sleep(3)  # Let Docker finish announcing the interface before the baseline.
+        eth, lo = bridge_counters(holder)
+        network = f"container:{holder}"
+        cid = docker(*run, f"--network={network}", alias)
+        try:
+            (info,) = json.loads(docker("container", "inspect", cid))
+            assert info["Image"] == image_id and info["HostConfig"]["NetworkMode"] == network
+            assert not info["HostConfig"]["PortBindings"]
+            check_boot(cid, tag, commit)
+            settings = json.loads(loopback(cid, "/api/settings"))
+            assert settings["auto_pipeline"] is False
+            assert settings["sources"] and all(v is False for v in settings["sources"].values())
+            assert json.loads(loopback(cid, "/api/llm/settings"))["provider"] == "none"
+            assert json.loads(loopback(cid, "/api/settings/pack-subscription")) is None
+            time.sleep(3)  # Include the first background ticks after readiness.
+            assert json.loads(loopback(cid, "/api/healthz"))["ready"] is True
+            after_eth, after_lo = bridge_counters(cid)
+            assert after_lo > lo, "loopback traffic control failed"
+            assert after_eth == eth, f"bridge TX changed during fresh startup: {eth} -> {after_eth}"
+        finally:
+            docker("stop", "-t", "60", cid)
+    finally:
+        docker("stop", "-t", "1", holder)
+    print(
+        f"- Fresh bridge boot through readiness + 3s · eth0 TX {eth} → {after_eth} packets"
+        f" · lo TX {lo} → {after_lo} · sources, Auto, model and subscription off"
+    )
 
 
 def post(path, **body):
@@ -241,6 +331,7 @@ def exercise(tag, commit, arch):
     uninstall(fresh)
     install(tag, fresh, f"volume named {fresh} already exists", **candidate)
     isolated_boot(alias, image_id, tag, commit)
+    startup_traffic(alias, image_id, tag, commit)
 
     install(PREVIOUS, old, **previous)
     assert verify(PREVIOUS, PREVIOUS_SHA, old, []) == previous_id
