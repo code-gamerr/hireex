@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 PROJECT = "sipyourdrink-ltd/hireex"
 IMAGE = f"ghcr.io/{PROJECT}-oss"
@@ -155,7 +155,24 @@ def uninstall(volume):
     print(f"- Stopped and removed container, retained `{volume}`")
 
 
-def recover(tag, commit, volume, marker, arch, image_id):
+def browser_job(saved_id=None):
+    # Run from the empty consumer directory. Only these two harness scripts are checked out.
+    if saved_id is None:
+        assert json.loads(request("/api/jobs"))["total"] == 0, "expected a fresh workspace"
+    script = Path(__file__).with_name("published_saved_job.cjs")
+    job_id = subprocess.check_output(
+        ["node", script, str(PORT), saved_id or "save"], text=True, timeout=180
+    ).strip()
+    assert str(UUID(job_id)) == job_id
+    if saved_id is None:
+        print(f"- Chromium imported one fictional CSV row, searched, saved and reloaded `{job_id}`")
+    else:
+        assert job_id == saved_id
+        print("- Restart preserved Saved after reload · EN desktop, RU mobile, HE RTL mobile")
+    return job_id
+
+
+def recover(tag, commit, volume, marker, arch, image_id, saved_id=None):
     # Tar the whole stopped volume, then compare the restored files before starting the app.
     copy = volume + "-restore"
     backup, archive = Path(f"../{volume}-data.tar"), Path(f"../{volume}-image.tar")
@@ -194,10 +211,14 @@ def recover(tag, commit, volume, marker, arch, image_id):
     install(tag, copy, **options)
     assert verify(tag, commit, copy, marker) == image_id
     print(f"- Archive boot and restored setting verified · `sha256:{options['HIREEX_CHECKSUM']}`")
+    if saved_id:
+        (job,) = json.loads(request("/api/jobs?action=saved&archived=false"))["items"]
+        assert job["id"] == saved_id and job["action"] == "saved" and not job["archived"]
+        print("- Restored API returned the same saved job")
     uninstall(copy)
 
 
-def exercise(release, arch):
+def exercise(release, arch, *, check_job=False):
     tag, digest, _ = release
     commit = fetch(release, arch)
     volume = f"hireex-{uuid4().hex}"
@@ -211,13 +232,16 @@ def exercise(release, arch):
     image_id = verify(tag, commit, volume, [])
     assert image_id == image["Id"]
     install(tag, volume, f"container named {volume} already exists", **pinned)
+    saved_id = browser_job() if check_job else None
     request("/api/settings", {"followed_keywords": marker})
     docker("restart", "-t", "60", volume)
     assert verify(tag, commit, volume, marker) == image_id
     print("- Restart kept the synthetic setting")
+    if saved_id:
+        browser_job(saved_id)
     uninstall(volume)
     install(tag, volume, f"volume named {volume} already exists", **pinned)
-    recover(tag, commit, volume, marker, arch, image_id)
+    recover(tag, commit, volume, marker, arch, image_id, saved_id)
     return commit, image_id, volume, marker
 
 
@@ -250,7 +274,7 @@ def main():
         Path("consumer").mkdir()
         os.chdir("consumer")
         assert IMAGE not in docker("image", "ls", "--format", "{{.Repository}}").splitlines()
-        target, expected, _, _ = exercise(current, arch)
+        target, expected, _, _ = exercise(current, arch, check_job=True)
         if previous:
             _, _, volume, marker = exercise(previous, arch)
             recovery = [Path(f"../{volume}-{kind}.tar") for kind in ("data", "image")]

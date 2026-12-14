@@ -45,9 +45,26 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           persist-credentials: false
-          sparse-checkout: /scripts/published_consumer.py
+          sparse-checkout: |
+            /scripts/published_consumer.py
+            /scripts/published_saved_job.cjs
           sparse-checkout-cone-mode: false
-      - name: Check anonymous pull, install, restart and recovery
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: "22"
+      - name: Install the pinned browser harness and Chromium
+        shell: bash
+        run: |
+          # playwright-core is dependency-free. Version and SHA-512 from web/pnpm-lock.yaml.
+          archive="$RUNNER_TEMP/playwright-core.tgz"
+          curl -q -fsS --retry 2 --max-time 60 -o "$archive" \
+            https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz
+          test "$(openssl dgst -sha512 -binary "$archive" | base64 -w0)" = \
+            'aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA=='
+          mkdir -p scripts/node_modules/playwright-core
+          tar -xzf "$archive" --strip-components=1 -C scripts/node_modules/playwright-core
+          node scripts/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+      - name: Check anonymous pull, install, first saved job, restart and recovery
         shell: bash
         env:
           RUNNER_KIND: ${{ runner.environment }}

@@ -9,6 +9,9 @@ on:
       - "Dockerfile"
       - "compose.lite.yml"
       - "deploy/lite/**"
+      - "install.sh"
+      - "scripts/candidate_release.py"
+      - "scripts/published_consumer.py"
       - "scripts/lite_smoke.sh"
       - "app/**"
       - "domain/**"
@@ -65,3 +68,10 @@ jobs:
         run: |
           docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' hireex:ci-${{ matrix.arch }}
           docker image inspect --format '{{json .Config.ExposedPorts}}' hireex:ci-${{ matrix.arch }}
+      - name: Rehearse archive install, isolated boot, upgrade and recovery
+        timeout-minutes: 20
+        shell: bash
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+          ARCH: ${{ matrix.arch }}
+        run: python3 -ESu -m scripts.candidate_release | tee -a "$GITHUB_STEP_SUMMARY"
