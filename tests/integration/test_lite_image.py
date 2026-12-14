@@ -47,6 +47,20 @@ def test_dockerfile_builds_from_locked_inputs_and_pins_postgres_17() -> None:
     assert "COPY . ." not in dockerfile
 
 
+@pytest.mark.parametrize(
+    ("path", "build"),
+    [
+        (DOCKERFILE, "RUN pnpm build:static"),
+        (PROJECT_ROOT / "web/Dockerfile", "RUN pnpm run build"),
+    ],
+)
+def test_next_build_disables_telemetry(path: Path, build: str) -> None:
+    before, command, _ = _text(path).partition(build)
+    assert command
+    build_stage = before.rsplit("\nFROM ", 1)[-1]
+    assert "ENV NEXT_TELEMETRY_DISABLED=1" in build_stage.splitlines()
+
+
 def test_image_carries_the_license_and_notices() -> None:
     dockerfile = _text(DOCKERFILE)
     assert "COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./" in dockerfile
