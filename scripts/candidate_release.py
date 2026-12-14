@@ -27,9 +27,9 @@ from scripts.published_consumer import (
 )
 
 # Last independently exercised release. Update both pins when advancing the baseline.
-PREVIOUS = "v0.5.0"
-PREVIOUS_SHA = "d382bfd8a1ebd901bec1a7147b5ea9d07f378b23"
-INDEX = "sha256:e0baab9e70dcb2ab773a2b4b22f056331c2b04b0b7d26475a1cabba65dfa5805"
+PREVIOUS = "v0.5.1"
+PREVIOUS_SHA = "a5d71fe639a124bab7449839915f9f1c73c06030"
+INDEX = "sha256:15d6b3be306f2ca96c76d03b1593773a11f3e0f9b24b6478a32a8ac0e27c79e7"
 
 
 def archive(ref, tag, name, arch):
