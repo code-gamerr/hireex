@@ -17,10 +17,28 @@ export type Decision = {
   sourceField?: (typeof sourceQuestions)[number][0];
 };
 
+export function isBareRemote(value?: string | null) {
+  return /^(?:remote|удал[её]нно|מרחוק)$/iu.test(value?.trim() ?? "");
+}
+
+export function conflictClaims(card: PublicJobCard, field: string) {
+  const claims = card.conflicts[field] ?? [];
+  if (field !== "hiring_region") return claims;
+  // Older cards can use "Remote" for both a bare label and a qualified quote.
+  const rows = card.sources.filter((row) => row.fresh && row.field === field);
+  return [...new Set(claims.flatMap((value) => {
+    if (!isBareRemote(value)) return [value];
+    const matches = rows.filter((row) => "value" in row
+      ? row.value === value : row.quote.toLowerCase().includes(value.toLowerCase()));
+    return matches.length ? matches.filter((row) => !isBareRemote(row.quote)).map((row) => row.quote) : [value];
+  }))];
+}
+
 function changedHiringRegion(job: JobPostingDTO, details: JobDrawerDetails | null, card: PublicJobCard): string | null {
   const region = card.fields.hiring_region?.trim();
-  if (!region || /^(?:remote[ ,:–—-]+worldwide|worldwide(?: remote)?)$/i.test(region)) return null;
-  const employer = card.sources.find((row) => row.field === "hiring_region" && row.fresh && row.kind === "employer");
+  if (!region || isBareRemote(region) || /^(?:remote[ ,:–—-]+worldwide|worldwide(?: remote)?)$/i.test(region)) return null;
+  const employer = card.sources.find((row) =>
+    row.field === "hiring_region" && row.fresh && row.kind === "employer" && !isBareRemote(row.quote));
   if (!employer) return null;
 
   const literal = region.toLowerCase();
@@ -39,7 +57,7 @@ export function jobDecision(
 ): Decision {
   if (publicCheck) {
     for (const [field, question] of sourceQuestions) {
-      const claims = publicCheck.conflicts[field] ?? [];
+      const claims = conflictClaims(publicCheck, field);
       if (claims.length > 1 || (field === "status" && publicCheck.status === "closed")) {
         return { question, subject: claims.join(" / ") || null, sourceField: field };
       }
@@ -57,7 +75,7 @@ export function jobDecision(
   if ((job.salary_min != null || job.salary_max != null) && (!job.salary_period || !job.salary_currency)) {
     return { question: "pay", subject: null };
   }
-  if (!job.location?.trim() || /^(?:remote|удал[её]нно|מרחוק)$/iu.test(job.location.trim())) {
+  if (!job.location?.trim() || isBareRemote(job.location)) {
     return { question: "location", subject: null };
   }
   const gap = linked?.requirements.find((req) => !linked.links.some((link) =>
@@ -147,7 +165,7 @@ function outsideDates(value: string | null, from?: string | null, to?: string | 
 function conflictsWithFilters(row: JobPostingDTO, filter: JobFilter) {
   const location = row.location?.trim().toLowerCase();
   const filterLocation = filter.location?.trim().toLowerCase();
-  const genericLocation = /^(?:remote|удал[её]нно|מרחוק)$/iu.test(location ?? "");
+  const genericLocation = isBareRemote(location);
   return (filter.action != null && row.action !== filter.action) ||
     (filter.archived != null && row.archived !== filter.archived) ||
     (filter.source != null && row.source !== filter.source) ||

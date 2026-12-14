@@ -6,7 +6,7 @@ import { localePath, type Locale } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import type { JobDrawerDetails } from "@/components/job-drawer";
 import { readEvidence, type EvidenceSnapshot } from "@/lib/job-evidence";
-import { COMPARISON_POOL_SIZE, jobDecision, relevantRoles, similarJobsAtOtherEmployers } from "@/lib/job-decision";
+import { COMPARISON_POOL_SIZE, isBareRemote, jobDecision, relevantRoles, similarJobsAtOtherEmployers } from "@/lib/job-decision";
 import { listJobs, type JobFilter, type JobPostingDTO, type PublicJobCard } from "@/lib/jobs-api";
 import copy from "@/messages/lanes/job-decision.json";
 
@@ -37,7 +37,8 @@ export function DecisionPanel({ job, details, locale, originalFilter, publicChec
   const otherEmployerJobs = comparison?.otherEmployerPool && otherEmployers
     ? similarJobsAtOtherEmployers(job, comparison.otherEmployerPool, originalFilter, otherEmployers === "wider")
     : [];
-  const sourceRows = publicCheck?.sources.filter((row) => row.fresh && row.field === decision.sourceField) ?? [];
+  const sourceRows = publicCheck?.sources.filter((row) =>
+    row.fresh && row.field === decision.sourceField && !(row.field === "hiring_region" && isBareRemote(row.quote))) ?? [];
   const criteria = details?.criteria ?? [];
   const requirements = criteria.filter((c) => c.kind === "requirement");
   const preferences = criteria.filter((c) => c.kind === "preference");
@@ -111,7 +112,7 @@ export function DecisionPanel({ job, details, locale, originalFilter, publicChec
         <div><dt className="font-medium">{labels.risk}</dt><dd>{assessment ? `${assessment.risk}/100` : labels.unknown}</dd></div>
         <div><dt className="font-medium">{labels.unknowns}</dt><dd className={itemStyle}>
           {[...criteria.filter((c) => c.met === null && !waived.has(c.key)).map((c) => c.label),
-            ...(!job.location || /^(?:remote|удал[её]нно|מרחוק)$/iu.test(job.location.trim()) ? [labels.locationField] : []),
+            ...(!job.location || isBareRemote(job.location) ? [labels.locationField] : []),
             ...((job.salary_min != null || job.salary_max != null) && (!job.salary_currency || !job.salary_period) ? [labels.payField] : []),
             ...(!quote.length && !linked?.links.length ? [labels.evidenceAxis] : []),
             ...(linked?.links.filter((link) => link.gap.trim()).map((link) => link.gap) ?? []),

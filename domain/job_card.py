@@ -138,6 +138,23 @@ def observation_fingerprint(job_id: str, row: Observation) -> str:
 
 def _claim_values(field: str, rows: list[Observation]) -> set[str]:
     values = {row.value for row in rows}
+    if field == "hiring_region":
+        # Compare after selecting the latest rows. Keep bare labels in the audit.
+        regions = {
+            row.quote if row.value.casefold() in _BARE_REMOTE else row.value
+            for row in rows if row.quote.casefold() not in _BARE_REMOTE
+        }
+        for residence, short_label in _RESIDENCE_FORMS:
+            statements = sorted(v for v in regions if residence.fullmatch(v))
+            if statements:
+                # Prefer the literal residence requirement to the same country-only label.
+                regions = {v for v in regions if not short_label.fullmatch(v)}
+                regions.difference_update(statements[1:])
+        return regions
+    if field == "work_mode":
+        # Retain denials against qualified or unrecognized labels for review.
+        modes = {v for v in values if not _REMOTE_DENIAL.fullmatch(v)}
+        return modes if all(v.casefold() in _ONSITE_OR_HYBRID for v in modes) else values
     if field != "salary" or len(values) < 2:
         return values
     groups: dict[_SalaryBounds, dict[str | None, str]] = {}
@@ -275,6 +292,21 @@ _BOARD_HOSTS = {
     "smartrecruiters": {"jobs.smartrecruiters.com"},
     "rippling": {"ats.rippling.com"},
 }
+_BARE_REMOTE = {"remote", "удаленно", "удалённо", "מרחוק"}
+_ONSITE_OR_HYBRID = {
+    "hybrid", "onsite", "on-site", "on site", "in-office", "in office", "office-based",
+}
+_RESIDENCE_FORMS = (
+    (re.compile(r"(?:applicants|candidates) must reside in the (?:United States|US)[.]?", re.I),
+     re.compile(r"(?:US|USA|United States)[ -]+only", re.I)),
+    (re.compile(r"(?:applicants|candidates) must reside in Canada[.]?", re.I),
+     re.compile(r"Canada[ -]+only", re.I)),
+)
+_REMOTE_DENIAL = re.compile(
+    r"(?:(?:(?:this|the) (?:role|position|job) is )?not\s+remote|"
+    r"no remote work(?: (?:is )?(?:allowed|permitted))?|"
+    r"remote work is not (?:allowed|available|permitted))[.]?", re.I,
+)
 _SCOPE = re.compile(
     r"\b(?:remote(?:ly)?[ ,:–—-]+worldwide|worldwide remote|"
     r"(?:US|USA|United States|Canada|UK|EU|Europe|Israel)[ -]+only)\b",
@@ -442,11 +474,18 @@ def listing_observations(
         statement = statement.strip()
         if _AUTHORIZATION.search(statement):
             append("work_authorization", statement)
-        if _SCOPE.fullmatch(statement.rstrip(".")):
-            append("hiring_region", statement.rstrip("."))
         status = _STATUS_LABEL.fullmatch(statement)
         if status:
             append("status", status.group(1))
+    # Keep line-wrapped qualifiers and dotted initials such as "Non-U.S." attached.
+    for sentence in re.split(r"(?<!\b[A-Za-z]\.)(?<=[.!?])\s+", item.description):
+        sentence = sentence.strip()
+        if _SCOPE.fullmatch(sentence.rstrip(".")):
+            append("hiring_region", sentence.rstrip("."))
+        if any(rule.fullmatch(sentence) for rule, _ in _RESIDENCE_FORMS):
+            append("hiring_region", sentence)
+        if _REMOTE_DENIAL.fullmatch(sentence):
+            append("work_mode", sentence)
     return result
 
 

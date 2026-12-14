@@ -187,6 +187,13 @@ def _exact_span(text: str, value: str) -> tuple[int, int] | None:
 
 
 def _ci_spans(text: str, needle: str) -> list[tuple[int, int]]:
+    if needle == "remote":
+        # Consume direct denials without quoting the word inside as a positive mode.
+        pattern = re.compile(
+            r"\b(?:not|no)\s+remote\b|\bremote work is not (?:allowed|available|permitted)\b|"
+            rf"(?P<positive>{_word_pattern(needle)})", re.I,
+        )
+        return [m.span("positive") for m in pattern.finditer(text) if m["positive"]]
     pattern = re.compile(_word_pattern(needle), re.IGNORECASE)
     return [(match.start(), match.end()) for match in pattern.finditer(text)]
 
