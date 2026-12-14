@@ -241,6 +241,19 @@ def test_pack_cli_publisher_display_rejects_unverified_import(
     assert events == ["read"]
 
 
+def test_cli_rejects_unsupported_board_region_before_settings(tmp_path, monkeypatch, capsys):
+    pack, key_id = signed_entries(
+        [{"kind": "source", "adapter": "lever", "slug": "Synthetic-Case", "region": "eu"}]
+    )
+    path = tmp_path / "boards.json"
+    path.write_text(json.dumps(pack), encoding="utf-8")
+    monkeypatch.setattr(pack_cli, "load_settings", lambda _: pytest.fail("settings accessed"))
+    for command in (["inspect"], ["import"], ["import", "--confirm", key_id]):
+        assert pack_cli.main([*command, str(path)]) == 2
+        captured = capsys.readouterr()
+        assert not captured.out and "Unsupported board hosting region" in captured.err
+
+
 async def test_pack_round_trip_reaches_shipped_discovery(
     discovery_database: str, tmp_path: Path
 ) -> None:

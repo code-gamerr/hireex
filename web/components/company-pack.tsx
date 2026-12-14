@@ -92,6 +92,11 @@ export function CompanyPack({ locale, disabled, reload }: {
       );
       if (!response.ok) {
         clearReview();
+        if (response.status === 422) {
+          const detail = (await response.json().catch(() => null))?.detail;
+          setError(detail?.reason === "unsupported_board_region" ? c.unsupportedRegion : c.failed);
+          return;
+        }
         setError(response.status === 403 ? c.forbidden : response.status === 409 ? c.changed : c.failed);
         return;
       }

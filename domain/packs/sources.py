@@ -96,9 +96,25 @@ def export_entries(settings: UserSettings, selection: Selection) -> list[dict[st
     ]
 
 
+class UnsupportedBoardRegion(PackError):
+    """Saving the board as a bare slug could change its host."""
+
+
+def _check_board_regions(entries: list[SourceEntry]) -> None:
+    # Settings store bare slugs. Only Lever explicitly accepts a region equivalent
+    # to its default route. The pack's scope never determines the board host.
+    for entry in entries:
+        if entry.region is not None and (entry.adapter, entry.region) != ("lever", "global"):
+            raise UnsupportedBoardRegion(
+                "Unsupported board hosting region. Ask the publisher to exclude affected boards."
+            )
+
+
 def inspect_sources(pack: Pack, selection: Selection) -> tuple[dict[str, Any], list[SourceEntry]]:
     sources = [entry for entry in pack.entries if isinstance(entry, SourceEntry)]
     valid = [entry for entry in sources if _valid_board(entry.adapter, entry.slug)]
+    # Skipping an unsupported route could remove managed boards on refresh.
+    _check_board_regions(valid)
     chosen = [entry for entry in valid if selection.includes(entry.adapter, entry.slug)]
     return {
         "key_id": pack.publisher.key_id,
@@ -116,6 +132,7 @@ async def import_sources(
     *,
     before_merge: Callable[[UserSettings], None] | None = None,
 ) -> ImportCounts:
+    _check_board_regions(entries)
     counts = ImportCounts()
 
     def merge(current: UserSettings) -> UserSettings:

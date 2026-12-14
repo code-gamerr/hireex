@@ -5,6 +5,18 @@ slugs and their adapters. Its scope gives the region, role family and language.
 Packs do not contain profiles, CVs, scores, notes, application status, API
 keys or the publisher's private key.
 
+Saved boards use each provider's default host. A board entry can omit
+`region` or use `null`. Lever also accepts `"global"`. If a board would
+require a different or unknown host, such as Lever EU, Hireex rejects the file
+before importing any entries. An established subscription pauses and keeps its
+previous imports. Ask the publisher for a pack without the affected boards.
+The list's `scope.region` never selects a host. Individual job pointers use
+the host in their verified URL.
+
+Pausing a subscription leaves scheduled searches active. If you imported
+regional boards with an earlier version, review the saved IDs in **Sources**
+and disable the provider until you can verify those boards on its default host.
+
 ## Choose company sites in Hireex
 
 On the last setup step, check **Review a company list after setup** to open

@@ -15,6 +15,7 @@ from app.db import session_scope
 from app.main import create_app
 from app.pack_subscription import PackSubscription, PackSubscriptionConfig
 from app.services.actions import get_state, record_action, record_note
+from app.services.discovery import source_requests
 from app.services.pack_downloads import PackUnavailable
 from app.services.pack_jobs import fetch_job_postings
 from app.services.pack_subscriptions import PackSubscriptions
@@ -223,6 +224,46 @@ async def test_board_import_preserves_a_disabled_provider_and_retained_boards(
     await service.remove(user, keep_imported=False)
     assert (await store.get(user)).source_boards.greenhouse == [retained]
     assert not (await store.get(user)).sources.greenhouse
+
+
+async def test_unsupported_board_region_stops_confirmation_and_scheduled_update() -> None:
+    user = uuid4()
+    key = Ed25519PrivateKey.generate()
+    now = NOW
+    store = BoardSettingsMemory(user, UserSettings.model_validate({"sources": {"lever": True}}))
+    board = {"kind": "source", "adapter": "lever", "slug": "Synthetic-Case"}
+    unsupported = {EU_URL: pack(key, "eu", [board | {"region": "eu"}, _pointer().model_dump()])}
+    origin = Transport(signed_index(key, unsupported), unsupported)
+
+    async def read_jobs(entries: list[JobEntry]):
+        assert not entries
+        return await fetch_job_postings(entries)
+
+    service = PackSubscriptions(store, download=origin, read_jobs=read_jobs, clock=lambda: now)
+    await service.configure(user, config(interval=4))
+    rejected = await import_first_pack(service, user)
+    assert "Unsupported board hosting region" in (rejected.last_error or "")
+    assert rejected.pinned_publisher_key is rejected.pending_publisher_key is None
+    assert rejected.last_success_at is None and not rejected.managed_boards
+    assert not source_requests(store.settings)[0]
+
+    # The list's scope does not select a hosting instance.
+    supported = {EU_URL: pack(key, "eu", [board | {"region": "global", "slug": "Saved-Case"}])}
+    origin.responses = {INDEX_URL: signed_index(key, supported), **supported}
+    accepted = await import_first_pack(service, user)
+    assert accepted.managed_boards == {"lever": ["Saved-Case"]}
+    assert accepted.pinned_publisher_key and accepted.last_success_at == now
+
+    origin.responses = {INDEX_URL: signed_index(key, unsupported), **unsupported}
+    now += timedelta(hours=4)
+    paused = await service.refresh(user, scheduled=True)
+    assert paused and paused.paused
+    assert "Unsupported board hosting region" in (paused.last_error or "")
+    assert paused.pinned_publisher_key == accepted.pinned_publisher_key
+    assert paused.last_success_at == accepted.last_success_at
+    assert paused.managed_boards == accepted.managed_boards
+    requests, failures = source_requests(store.settings)
+    assert not failures and [(req.slug, req.region) for req in requests] == [("Saved-Case", None)]
 
 
 async def test_subscription_remembers_success_after_unavailable_host_and_pauses_on_key_change(
