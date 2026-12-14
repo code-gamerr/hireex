@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { JobCriterion, JobDrawerDetails } from "@/components/job-drawer";
 import { DecisionPanel } from "@/components/job-decision";
 import { jobDecision, relevantRoles, similarJobsAtOtherEmployers } from "@/lib/job-decision";
+import { getJobDetail } from "@/lib/jobs-api";
 import copy from "@/messages/lanes/job-decision.json";
 import { posting, evidence, requirement, conflictingRegion, employerRegion } from "./fixtures/review-jobs";
 import {
@@ -84,6 +85,62 @@ it("shows a single employer restriction and its source when a saved location che
   expect(question).toHaveTextContent("US only");
   expect(screen.getByRole("link", { name: "US only" })).toHaveAttribute("href", posting.url);
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+});
+
+it.each([
+  ["en", "Remote", "US only"],
+  ["ru", "Удалённо", "Applicants must reside in the United States."],
+  ["he", "מרחוק", "US only"],
+] as const)("asks about the quoted restriction without a competing bare label in %s", async (locale, location, region) => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ profile_version: 2, requirements: [], links: [] })));
+  const source = employerRegion.sources[0];
+  const card = {
+    ...employerRegion, fields: { hiring_region: region }, conflicts: { hiring_region: [location, region] },
+    sources: [{ ...source, quote: location, kind: "listing" as const }, { ...source, quote: region }],
+  };
+  const job = { ...posting, location };
+  render(<DecisionPanel job={job} details={null} locale={locale} publicCheck={card} />);
+  const question = screen.getByTestId("decision-question");
+  expect(question).toHaveTextContent(copy[locale].regionEligibility);
+  expect(question).toHaveTextContent(region);
+  expect(question).not.toHaveTextContent(location);
+  expect(screen.getByRole("link", { name: region })).toHaveAttribute("href", source.source);
+  expect(screen.queryByRole("link", { name: location })).not.toBeInTheDocument();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+});
+
+it("keeps explicit countries and the full remote denial in separate review questions", () => {
+  const job = { ...posting, title: "US only", location: "Remote" };
+  const source = employerRegion.sources[0];
+  const card = {
+    ...employerRegion, fields: {}, conflicts: { hiring_region: ["Canada only", "Remote", "US only"] },
+    sources: [source, { ...source, quote: "Remote", kind: "listing" as const }, { ...source, quote: "Canada only" }],
+  };
+  expect(jobDecision(job, null, new Set(), null, card))
+    .toEqual({ question: "location", subject: "Canada only / US only", sourceField: "hiring_region" });
+  const conflicts = { work_mode: ["Remote", "This role is not remote."] };
+  expect(jobDecision(job, null, new Set(), null, { ...card, conflicts }))
+    .toEqual({ question: "workMode", subject: "Remote / This role is not remote.", sourceField: "work_mode" });
+  expect(jobDecision(job, null, new Set(), null, { ...card, conflicts: {}, fields: { hiring_region: "Remote" } }))
+    .toEqual({ question: "location", subject: null });
+});
+
+it.each(["Remote worldwide", "Remote (Canada only)"])("keeps a qualified old claim for review (%s)", async (quote) => {
+  const source = employerRegion.sources[0];
+  const listing = { ...source, quote, kind: "listing" as const };
+  const card = {
+    ...employerRegion, conflicts: { hiring_region: ["Remote", "US only"] },
+    sources: [source, { ...listing, quote: "Remote" }, { ...listing, value: "Remote" }],
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    item: posting, previous_id: null, next_id: null, public_check: card,
+  })));
+  const { public_check } = await getJobDetail(posting.id, {});
+  expect(public_check).toEqual(card);
+  const expected = { question: "location", subject: quote + " / US only", sourceField: "hiring_region" };
+  expect(jobDecision(posting, null, new Set(), null, public_check)).toEqual(expected);
+  const legacy = { ...card, sources: [source, { ...listing, quote: "Remote" }, listing] };
+  expect(jobDecision(posting, null, new Set(), null, legacy)).toEqual(expected);
 });
 
 it("does not reopen a cited employer restriction or treat an expired or copied claim as authoritative", () => {

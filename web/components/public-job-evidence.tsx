@@ -1,4 +1,5 @@
 import type { Locale } from "@/i18n";
+import { conflictClaims, isBareRemote } from "@/lib/job-decision";
 import type { PublicJobCard } from "@/lib/jobs-api";
 import copy from "@/messages/lanes/public-job-evidence.json";
 
@@ -16,10 +17,11 @@ export function PublicJobEvidence({ card, locale }: { card: PublicJobCard; local
         const rows = card.sources.filter((row) => row.field === field);
         if (!rows.length) return null;
         const value = field === "status" ? labels[card.status] : card.fields[field];
+        const summary = field === "hiring_region" && isBareRemote(value) ? labels.unknown : value;
         return <details key={field}>
           <summary className="cursor-pointer">
-            {labels[field]} · <bdi>{value ?? labels.unknown}</bdi>
-            {card.conflicts[field]?.length > 0 && <> · {labels.conflict}</>}
+            {labels[field]} · <bdi>{summary ?? labels.unknown}</bdi>
+            {conflictClaims(card, field).length > 1 && <> · {labels.conflict}</>}
           </summary>
           <ul className="space-y-1 ps-4">{rows.map((row, index) => (
             <li key={index}><q dir="auto">{row.quote}</q>{" · "}

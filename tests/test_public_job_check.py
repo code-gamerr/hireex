@@ -97,6 +97,185 @@ def test_claim_rechecks_keep_identity_and_other_jobs_or_deleted_claims_do_not_ma
         resolve(job, history, at=at, claim_fingerprint="invalid")
 
 
+def _board_posting(description, *, location="Remote", mode="remote", title="Analyst"):
+    from unittest.mock import Mock
+
+    from app.services.ingest import IngestRun, _normalize
+    from domain.sources.ats import GreenhouseAdapter
+    from domain.sources.base import SourceRuntime
+
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    raw = GreenhouseAdapter(Mock(spec=SourceRuntime))._posting({
+        "id": 42, "title": title, "location": {"name": location}, "workplace_type": mode,
+        "absolute_url": "https://job-boards.eu.greenhouse.io/example/jobs/42",
+        "content": description,
+    }, "example", now)
+    assert raw
+    return _normalize(raw, IngestRun(now))
+
+
+@pytest.mark.parametrize("label", ["Remote", "REMOTE", "Удалённо", "удаленно", "מרחוק"])
+def test_remote_label_stays_in_the_audit_without_competing_with_a_country(label):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting("US only. Work authorization required.", location=label)
+    now = item.collected_at
+    rows = listing_observations(item, from_adapter=True)
+    card = resolve(item.url, rows, at=now)
+    assert card["fields"]["hiring_region"] == "US only"
+    assert card["fields"]["work_authorization"] == "Work authorization required."
+    assert not card["conflicts"]
+    source = next(r for r in card["sources"]
+                  if r["field"] == "hiring_region" and r["kind"] == "listing")
+    assert source["quote"] == label and source["fresh"]
+    lookup = resolve(item.url, rows, at=now, claim_fingerprint=source["claim_fingerprint"])
+    assert lookup["sources"] == [source] and not lookup["conflicts"]
+    # A newer bare label on file must not resurrect a superseded country.
+    newer = next(r for r in rows if r.value == label and r.field == "hiring_region")
+    later = now + timedelta(minutes=5)
+    history = [*rows, newer.model_copy(update={"observed_at": later, "kind": "employer"})]
+    checked = resolve(item.url, history, at=later)
+    assert "hiring_region" not in checked["fields"]
+    old = next(r for r in checked["sources"] if r["value"] == "US only")
+    assert old["freshness"] == "superseded"
+
+
+def test_residence_is_a_literal_employer_restriction_and_expires():
+    from domain.job_card import listing_observations, resolve
+
+    statement = "Applicants must reside in the United States."
+    item = _board_posting(f"<p>{statement}</p><p>Visa sponsorship is unavailable.</p>")
+    rows = listing_observations(item, from_adapter=True)
+    card = resolve(item.url, rows, at=item.collected_at)
+    assert card["fields"]["hiring_region"] == statement and not card["conflicts"]
+    assert card["fields"]["work_authorization"] == "Visa sponsorship is unavailable."
+    assert any(r.quote == statement and r.kind == "employer" for r in rows)
+    fallback = listing_observations(item)
+    assert "hiring_region" not in resolve(item.url, fallback, at=item.collected_at)["fields"]
+    expired = resolve(item.url, rows, at=item.collected_at + timedelta(days=1))
+    assert not expired["fields"] and not expired["conflicts"]
+
+
+@pytest.mark.parametrize(("label", "statement"), [
+    ("US only", "Applicants must reside in the United States."),
+    ("Canada only", "Candidates must reside in Canada."),
+])
+def test_same_country_keeps_both_quotes_without_a_false_dispute(label, statement):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting(statement, location=label)
+    rows = listing_observations(item, from_adapter=True)
+    card = resolve(item.url, rows, at=item.collected_at)
+    assert card["fields"]["hiring_region"] == statement and not card["conflicts"]
+    assert {r.quote for r in rows if r.field == "hiring_region"} == {statement, label}
+
+
+@pytest.mark.parametrize("description", [
+    "Work with a team based in the United States.",
+    "Applicants must not reside in the United States.",
+    "Applicants must reside in the United States or Canada.",
+    "Applicants must reside in the United States\nor Canada.",
+    "If you need a visa,\napplicants must reside in the United States.",
+    "Applicants must reside in the United States unless granted an exception.",
+    "Applicants must reside in the United States?",
+    "Non-U.S. applicants must reside in Canada.",
+    "U.S. applicants must reside in the United States. Canadian applicants must reside in Canada.",
+    "U.S. Applicants must reside in Canada.",
+    "U.K. candidates must reside in Canada.",
+    "US only\nor Canada.",
+    "US only\nunless granted an exception.",
+    "Remote worldwide\nexcept Canada.",
+])
+def test_no_scope_from_a_title_board_region_or_partial_statement(description):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting(description, title="US only", location="US Remote")
+    rows = listing_observations(item, from_adapter=True)
+    assert "hiring_region" not in resolve(item.url, rows, at=item.collected_at)["fields"]
+    assert not any(r.field == "work_authorization" for r in rows)
+
+
+@pytest.mark.parametrize(("field", "first_claim", "other", "quote", "mirror"), [
+    ("work_mode", "Fully remote", "Not remote.", "Not remote.", False),
+    ("work_mode", "100% remote", "No remote work allowed.", "No remote work allowed.", False),
+    ("work_mode", "Remote worldwide", "Not remote.", "Not remote.", True),
+    ("work_mode", "This role is not remote.", "Remote worldwide", "Remote worldwide", True),
+    ("work_mode", "Flexible", "Not remote.", "Not remote.", False),
+    ("hiring_region", "US only", "Remote", "Remote worldwide", True),
+    ("hiring_region", "US only", "Remote", "Remote (Canada only)", True),
+])
+def test_qualified_pasted_claims_keep_real_disagreements(field, first_claim, other, quote, mirror):
+    from domain.job_card import JobCheck, resolve
+
+    url = "https://careers.example.org/jobs/42"
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    first = dict(field=field, source=url, value=first_claim, quote=first_claim, kind="employer",
+                 observed_at=now)
+    second = {**first, "value": other, "quote": quote}
+    if mirror:
+        second.update(source="https://mirror.example.org/jobs/42", kind="listing")
+    check = JobCheck.model_validate({"canonical_url": url, "observations": [first, second]})
+    card = resolve(url, check.observations, at=now)
+    assert card["conflicts"][field] == sorted([first_claim, quote])
+    assert {r["quote"] for r in card["sources"]} == {first_claim, quote}
+    if not mirror:
+        assert field not in card["fields"]
+
+
+@pytest.mark.parametrize("restriction", ["US only", "Applicants must reside in the United States."])
+def test_explicit_country_disagreement_survives_a_bare_remote_label(restriction):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting("Canada only. " + restriction)
+    card = resolve(item.url, listing_observations(item, from_adapter=True), at=item.collected_at)
+    assert card["conflicts"]["hiring_region"] == sorted(["Canada only", restriction])
+    assert "hiring_region" not in card["fields"]
+
+
+@pytest.mark.parametrize("location", ["Remote", None])
+@pytest.mark.parametrize("denial", [
+    "This role is not remote.", "No remote work allowed.", "Remote work is not available.",
+])
+def test_remote_mode_and_direct_denial_require_review(location, denial):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting(f"{denial} Office attendance is mandatory.", location=location)
+    rows = listing_observations(item, from_adapter=True)
+    card = resolve(item.url, rows, at=item.collected_at)
+    assert "work_mode" not in card["fields"]
+    assert set(card["conflicts"]["work_mode"]) == {location or "remote", denial}
+    assert any(r.field == "work_mode" and r.quote == denial for r in rows)
+    if location is None:
+        assert any(r.quote == "Structured posting fields: remote" for r in rows)
+
+
+@pytest.mark.parametrize("description", [
+    "This role is not remote support.",
+    "This role is not remote\nunless an exception applies.",
+    "Remote work is not available on Mondays.",
+])
+def test_partial_or_qualified_text_is_not_a_categorical_mode_denial(description):
+    from domain.job_card import listing_observations, resolve
+
+    item = _board_posting(description)
+    card = resolve(item.url, listing_observations(item, from_adapter=True), at=item.collected_at)
+    assert card["fields"]["work_mode"] == "Remote" and not card["conflicts"]
+
+
+@pytest.mark.parametrize("mode", [None, "onsite", "hybrid"])
+def test_denial_alone_never_supplies_a_positive_mode_or_disputes_onsite(mode):
+    from domain.job_card import listing_observations, resolve
+    from domain.posting_fields import extract_fields
+
+    item = _board_posting("This role is not remote.", location=None, mode=mode)
+    assert extract_fields(item)["work_type"].value is None
+    rows = listing_observations(item, from_adapter=True)
+    card = resolve(item.url, rows, at=item.collected_at)
+    assert card["fields"].get("work_mode") == mode and not card["conflicts"]
+    assert any(r.quote == item.description for r in rows)
+    assert all(r.value.casefold() != "remote" for r in rows)
+
+
 def test_structured_ats_terms_survive_without_prose_or_a_known_pay_period():
     from dataclasses import replace
     from unittest.mock import Mock
