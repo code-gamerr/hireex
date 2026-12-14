@@ -6,9 +6,19 @@ import decision from "../messages/lanes/job-decision.json";
 import evidenceText from "../messages/lanes/requirement-evidence.json";
 import drawer from "../messages/lanes/drawer.json";
 import reply from "../messages/lanes/reply-suggestion.json";
-import { posting, evidence, requirement, ownerId, runId, date } from "../tests/fixtures/review-jobs";
+import { direction, localePath, t } from "../i18n";
+import { jobsLabels } from "../lib/jobs-refinement";
+import workbench from "../messages/lanes/jobs-workbench.json";
+import publicEvidence from "../messages/lanes/public-job-evidence.json";
+import { posting, conflictingRegion, evidence, requirement, ownerId, runId, date } from "../tests/fixtures/review-jobs";
 
-async function fixtures(page: Page) {
+async function fixtures(page: Page, journey: "review" | "save" = "review") {
+  const item = { ...posting };
+  if (journey === "save") {
+    item.action = "open";
+    item.location = "Remote";
+  }
+  const saves: unknown[] = [];
   const run = { id: runId, status: "queued", limits: { max_wall_seconds: 60, max_network_calls: 10, max_tokens: 1000 },
     usage: { wall_seconds: 0, network_calls: 0, tokens: 0 }, stop_actor: null, stop_reason: null,
     created_at: date, updated_at: date, started_at: null, finished_at: null, heartbeat_at: null };
@@ -24,7 +34,8 @@ async function fixtures(page: Page) {
     ["/discovery/runs/"+runId]: run,
     ["/discovery/runs/"+runId+"/events"]: { run, events: [], latest_sequence: 0, poll_interval_ms: 5000 },
     "/discovery/schedule": { enabled: false, interval_seconds: 86400, mode: "lite", triggers: [], next_run_at: null, last_run_at: null, last_run_id: null },
-    ["/jobs/"+posting.id]: { item: posting, previous_id: null, next_id: null,
+    ["/jobs/"+posting.id]: { item, previous_id: null, next_id: null,
+      public_check: journey === "save" ? conflictingRegion : null,
       evaluation: { posting_id: posting.id, score: 97, raw_score: 100, model_fit: 100, freshness: 85,
         criteria: [{ name: "US residency", kind: "requirement", met: false, note: "The role requires US residence." }],
         evidence: [], missing_requirements: [], reasoning: "Location requires confirmation.", tailoring: "",
@@ -38,12 +49,22 @@ async function fixtures(page: Page) {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(4);
     if (route.request().method() !== "GET") writes.push(path);
+    if (journey === "save" && path === "/jobs/actions" && route.request().method() === "POST") {
+      saves.push(route.request().postDataJSON());
+      if (saves.length === 1) return route.fulfill({ status: 503, json: { detail: "fixture_unavailable" } });
+      item.action = "saved";
+      return route.fulfill({ json: {
+        previous: [{ action: "open", archived: false }], current: [{ action: "saved", archived: false }],
+        affected: 1, undo_token: "fixture-undo",
+      } });
+    }
     if (path === "/jobs") {
+      const items = url.searchParams.get("action") === "saved" && item.action !== "saved" ? [] : [item];
       const scoped = url.searchParams.get("run_id") === runId;
       return route.fulfill({ json: scoped
         ? { scope: "run", run: { id: runId, state: "automation_disabled", status: "queued", observed_count: 0 },
             items: [], total: 0, page_size: 5, page: 1, has_next: false }
-        : { items: [posting], total: 1, page_size: 20, page: 1, has_next: false } });
+        : { items, total: items.length, page_size: 20, page: 1, has_next: false } });
     }
     return path in rows ? route.fulfill({ json: rows[path] }) : route.fulfill({ status: 404, json: {} });
   });
@@ -54,20 +75,20 @@ async function fixtures(page: Page) {
       writeText: async (value: string) => { (window as Window & {copied?: string}).copied = value; },
     } });
   }, { owner: ownerId });
-  return { writes, saved };
+  return { writes, saved, saves };
 }
 
 const dimensions = [
   { name: "phone-320", width: 320, height: 690, touch: true },
   { name: "phone-390", width: 390, height: 844, touch: true },
-  { name: "zoom-200", width: 640, height: 900, touch: false },
+  { name: "narrow-dpr2", width: 320, height: 450, touch: false },
   { name: "desktop", width: 1280, height: 900, touch: false },
 ];
 for (const size of dimensions) {
   test.describe(size.name, () => {
-    // Browser zoom reduces the CSS viewport while preserving physical pixels.
-    const scale = size.name === "zoom-200" ? 2 : 1;
-    test.use({ viewport: { width: size.width/scale, height: size.height/scale }, deviceScaleFactor: scale, hasTouch: size.touch });
+    // Narrow CSS viewport and pixel density exercise reflow. Browser menu zoom needs its own check.
+    test.use({ viewport: { width: size.width, height: size.height },
+      deviceScaleFactor: size.name === "narrow-dpr2" ? 2 : 1, hasTouch: size.touch, serviceWorkers: "block" });
     for (const locale of ["en","ru","he"] as const) {
       test(locale + " checks Today, search state, evidence, reply and export", async ({ page }, info) => {
         const { writes, saved } = await fixtures(page);
@@ -182,6 +203,115 @@ for (const size of dimensions) {
         expect(stored.firstActionSeconds).toBeGreaterThanOrEqual(0);
         expect(JSON.stringify(stored)).not.toContain(message);
         expect(writes).toEqual([]);
+      });
+    }
+  });
+}
+
+// Use only keyboard events to reach controls. A locator.focus() would hide an unreachable target.
+async function tabTo(page: Page, target: Locator, key = "Tab") {
+  await expect(target).toBeVisible();
+  for (let i = 0; i < 48 && !await target.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press(key);
+  }
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+  expect(await target.evaluate(el => el.matches(":focus-visible"))).toBe(true);
+}
+
+for (const size of dimensions.filter(size => !size.touch)) {
+  test.describe(size.name + " keyboard", () => {
+    test.use({ viewport: { width: size.width, height: size.height },
+      deviceScaleFactor: size.name === "narrow-dpr2" ? 2 : 1, serviceWorkers: "block" });
+
+    for (const locale of ["en", "ru", "he"] as const) {
+      test(locale + " finds a job, checks conflicting regions, recovers a failed save and reopens Saved", async ({ page, baseURL }) => {
+        const { writes, saves } = await fixtures(page, "save");
+        const errors: string[] = [];
+        page.on("pageerror", error => errors.push(error.message));
+        await page.route("**/*", route => {
+          const url = new URL(route.request().url());
+          if (url.origin === new URL(baseURL!).origin) return route.fallback();
+          errors.push("Unexpected external request");
+          return route.abort();
+        });
+        await page.goto(localePath(locale, "/jobs"));
+        const search = page.getByRole("searchbox", { name: t(locale, "jobs.filters.searchLabel") });
+        const trigger = page.getByTestId("job-match-" + posting.id);
+        const dialog = page.getByRole("dialog", { name: posting.title });
+        const save = dialog.getByRole("button", { name: t(locale, "jobs.actions.saved"), exact: true });
+        const saved = page.getByRole("tab", { name: workbench[locale]["jobs.savedTab"], exact: true });
+        await expect(trigger).toBeVisible();
+        await page.keyboard.press("Tab");
+        await expect(page.locator('a[href="#main-content"]')).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("main")).toBeFocused();
+        await tabTo(page, search);
+        await page.keyboard.type("Platform");
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(/q=Platform/);
+        await tabTo(page, trigger);
+        await page.keyboard.press("Enter");
+        await expect(dialog).toHaveAttribute("dir", direction(locale));
+        await expect(dialog.getByTestId("decision-question")).toContainText(decision[locale].location);
+        const evidence = dialog.getByRole("region", { name: decision[locale].title });
+        for (const text of [decision[locale].formulaV1, decision[locale].unknown, "Remote worldwide", "US only"]) {
+          await expect(evidence).toContainText(text);
+        }
+        await tabTo(page, dialog.getByRole("tab", { name: drawer[locale]["drawer.tabs.match"] }));
+        await page.keyboard.press("End");
+        await expect(dialog.getByRole("tab", { name: drawer[locale]["drawer.tabs.evidence"] })).toBeFocused();
+        const region = dialog.locator("summary").filter({ hasText: publicEvidence[locale].hiring_region });
+        await tabTo(page, region);
+        await expect(region).toContainText(publicEvidence[locale].conflict);
+        await page.keyboard.press("Enter");
+        await expect(dialog.locator("details[open] q")).toHaveText(["US only", "Remote worldwide"]);
+
+        await tabTo(page, save);
+        await page.keyboard.press("Enter");
+        const alert = dialog.getByRole("alert");
+        await expect(alert).toContainText(workbench[locale]["jobs.actionError"]);
+        await expect(save).toHaveAttribute("aria-pressed", "false");
+        await page.keyboard.press("Shift+Tab");
+        await expect(alert.getByRole("button", { name: jobsLabels(locale).dismiss })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(alert).toHaveCount(0);
+        await expect(save).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(save).toHaveAttribute("aria-pressed", "true");
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+
+        await tabTo(page, page.getByTestId("workbench-view-all"), "Shift+Tab");
+        const next = locale === "he" ? "ArrowLeft" : "ArrowRight";
+        await page.keyboard.press(next);
+        await expect(page.getByTestId("workbench-view-review")).toBeFocused();
+        await page.keyboard.press(next);
+        await expect(saved).toBeFocused();
+        // Read the tab's response before reload can invalidate its body, then check the new document's request.
+        const expectSavedResponse = async () => {
+          const response = await page.waitForResponse(r => {
+            const url = new URL(r.url());
+            return url.pathname === "/api/jobs" && url.searchParams.get("action") === "saved"
+              && url.searchParams.get("archived") === "false" && url.searchParams.get("q") === "Platform";
+          });
+          expect((await response.json()).items).toMatchObject([{ id: posting.id, action: "saved" }]);
+        };
+        await Promise.all([expectSavedResponse(), page.keyboard.press("Enter")]);
+        await expect(page).toHaveURL(/view=saved/);
+        await Promise.all([expectSavedResponse(), page.reload()]);
+        await expect(saved).toHaveAttribute("aria-selected", "true");
+        await expect(search).toHaveValue("Platform");
+        await tabTo(page, trigger);
+        await page.keyboard.press("Enter");
+        await expect(save).toHaveAttribute("aria-pressed", "true");
+        await expect(dialog.getByTestId("decision-question")).toContainText(decision[locale].location);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        const request = { action: "saved", selection: { kind: "ids", ids: [posting.id] } };
+        expect(saves).toEqual([request, request]);
+        expect(writes).toEqual(["/jobs/actions", "/jobs/actions"]);
+        expect(errors).toEqual([]);
       });
     }
   });
