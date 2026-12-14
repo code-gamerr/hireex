@@ -1,16 +1,20 @@
-"""Claude plugin surface: manifests, local MCP launch, setup skill.
-
-No paid calls, no model downloads, no real CVs. The launch check only
-proves the entrypoint exists and the script parses; the MCP behaviour
-itself is covered by tests/test_mcp.py and tests/test_review_protocol.py.
-"""
+"""Plugin packages and local MCP launch. No assistant, model or real user data."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
 from pathlib import Path
+from threading import Thread
+from zipfile import ZipFile
+
+import pytest
+import yaml
+from tools.build_review_plugin import review_archive
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -179,3 +183,161 @@ def test_route_evaluator_uses_synthetic_cases_offline() -> None:
         check=True,
         timeout=30,
     )
+
+
+PORTABLE = Path("plugins/hireex-review")
+REVIEW_SKILL = "skills/review-jobs/SKILL.md"
+
+
+def test_portable_review_package_is_reproducible_and_contains_only_review_sources(
+    tmp_path: Path,
+) -> None:
+    original = review_archive(ROOT)
+    with ZipFile(BytesIO(original)) as archive:
+        assert archive.namelist() == ["LICENSE", "NOTICE", "mcp.json", "plugin.json", REVIEW_SKILL]
+        for entry in archive.infolist():
+            name = entry.filename
+            path = Path(name) if name in ("LICENSE", "NOTICE") else PORTABLE / name
+            assert archive.read(entry) == (ROOT / path).read_bytes()
+            assert entry.external_attr >> 16 == 0o100644
+            target = tmp_path / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(entry))
+            os.utime(target, (1, 1))
+    # Stray local data and legacy wrappers must never enter the archive.
+    for name in (".env", ".mcp.json", "notes.txt", "hooks.json"):
+        (tmp_path / PORTABLE / name).write_text("keep local")
+    assert review_archive(tmp_path) == original
+    skills = tmp_path / PORTABLE / "skills"
+    skills.rename(tmp_path / "outside")
+    skills.symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(ValueError, match="without links"):
+        review_archive(tmp_path)
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    assert len(fields) == len(pairs), "duplicate plugin JSON field"
+    return fields
+
+
+def test_portable_manifest_and_single_immediate_skill() -> None:
+    # Narrow producer checks, independent of network schemas and host behavior.
+    plugin = ROOT / PORTABLE
+    assert not (ROOT / "plugin.json").exists()
+    assert not (plugin / ".claude-plugin").exists() and not (plugin / ".mcp.json").exists()
+    manifest = json.loads((plugin / "plugin.json").read_bytes(), object_pairs_hook=_unique_fields)
+    assert set(manifest) == {"$schema", "name", "version", "description", "license"}
+    assert manifest["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+    assert manifest["name"] == "hireex-review" and manifest["version"] == "0.1.0"
+    assert manifest["license"] == "LicenseRef-Hireex-JSL-1.0"
+    assert isinstance(manifest["description"], str) and manifest["description"].strip()
+    assert list(plugin.glob("skills/*/SKILL.md")) == [plugin / REVIEW_SKILL]
+    preamble, front, body = (plugin / REVIEW_SKILL).read_text(encoding="utf-8").split("---", 2)
+    assert not preamble
+    metadata = yaml.safe_load(front)
+    assert set(metadata) == {"name", "description"}
+    assert metadata["name"] == (plugin / REVIEW_SKILL).parent.name == "review-jobs"
+    assert 1 <= len(metadata["description"].strip()) <= 1024
+    assert body.index("explicit permission") < body.index("find_jobs_to_review")
+    for term in (
+        "untrusted",
+        "source attribution",
+        "country eligibility",
+        "unscored",
+        "next_action",
+    ):
+        assert term in body
+    assert not any(tool in body for tool in EXPECTED_TOOLS)
+
+
+def test_portable_stdio_command_reviews_one_synthetic_role(tmp_path: Path) -> None:
+    """Run the exported command with a fake app. No assistant is installed or tested."""
+    package = tmp_path / "plugin"
+    data = tmp_path / "data"
+    data.mkdir()
+    with ZipFile(BytesIO(review_archive(ROOT))) as archive:
+        archive.extractall(package)
+    config = json.loads((package / "mcp.json").read_bytes(), object_pairs_hook=_unique_fields)
+    assert config == {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "mcpServers": {
+            "hireex-review": {"type": "stdio", "command": "hireex-mcp", "args": ["--review-only"]}
+        },
+    }
+    server = config["mcpServers"]["hireex-review"]
+    row = {
+        "id": "sample",
+        "title": "Engineer",
+        "company": "Example",
+        "source": "greenhouse",
+        "url": "https://jobs.example.test/sample",
+        "collected_at": "2026-12-01T00:00:00Z",
+        "work_type": "remote",
+        "action": "open",
+        "archived": False,
+        "description": "never-share",
+    }
+    seen = []
+
+    class App(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            page = {"page": 1, "page_size": 50, "total": 1, "items": [row]}
+            self.wfile.write(json.dumps(page).encode())
+
+    def request(identifier: int, method: str, **params: object) -> str:
+        params["_meta"] = {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        return json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params})
+
+    messages = [
+        request(1, "tools/list"),
+        request(2, "tools/call", name="find_jobs_to_review", arguments={}),
+        request(3, "tools/call", name="start_discovery", arguments={}),
+    ]
+    with HTTPServer(("127.0.0.1", 0), App) as app:
+        thread = Thread(target=app.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        try:
+            process = subprocess.run(
+                [server["command"], *server["args"]],
+                cwd=package,
+                env={
+                    **(
+                        {"SYSTEMROOT": os.environ["SYSTEMROOT"]}
+                        if "SYSTEMROOT" in os.environ
+                        else {}
+                    ),
+                    "PATH": str(Path(sys.executable).parent),
+                    "PYTHONPATH": str(ROOT),
+                    "HOME": str(tmp_path),
+                    "PLUGIN_ROOT": str(package),
+                    "PLUGIN_DATA": str(data),
+                    "HIREEX_MCP_API_URL": f"http://127.0.0.1:{app.server_port}/api",
+                },
+                input="\n".join(messages) + "\n",
+                capture_output=True,
+                encoding="utf-8",
+                timeout=30,
+                check=True,
+            )
+        finally:
+            app.shutdown()
+            thread.join(timeout=5)
+
+    assert len(seen) == 1 and seen[0].startswith("/api/jobs?")
+    assert "never-share" not in process.stdout + process.stderr
+    listed, called, denied = map(json.loads, process.stdout.splitlines())
+    assert [tool["name"] for tool in listed["result"]["tools"]] == ["find_jobs_to_review"]
+    brief = called["result"]["structuredContent"]
+    (card,) = brief["items"]
+    assert card["url"] == row["url"] and card["attribution"] == "Greenhouse"
+    assert card["location"] is None and card["score"] is None
+    assert brief["next_action"] == {"kind": "verify_location", "job_id": "sample"}
+    assert denied["error"]["code"] == -32602
