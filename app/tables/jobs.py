@@ -13,6 +13,7 @@ user the right to rewrite another user's state or the canonical posting.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -24,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.tables.base import Base
-from domain.jobs import JobPosting, dedup_key
+from domain.jobs import JobPosting, ashby_url_key, dedup_key
 
 UPSERT_SQL = text(
     """
@@ -144,7 +145,59 @@ def _posting_values(posting: JobPosting) -> dict[str, object]:
     }
 
 
-async def upsert_posting(session: AsyncSession, posting: JobPosting) -> JobPostingRow:
+class AmbiguousAshbyPosting(ValueError):
+    """Existing rows share a destination. Do not guess which history to update."""
+
+
+async def ashby_history(
+    session: AsyncSession, postings: Sequence[JobPosting]
+) -> dict[str, str | None]:
+    """Resolve old descriptive keys once per batch using the indexed board label."""
+    targets = {
+        dedup_key(p): (p.company, p.url.partition("?")[0])
+        for p in postings
+        if p.source == "ashby" and p.source_job_id is None
+    }
+    if not targets:
+        return {}
+    # Use the upsert's advisory locks in consistent order even for reversed batches.
+    # Read history in a separate statement after waiting so only the first subscription
+    # to insert a new URL can claim it as newly collected.
+    await session.execute(
+        text("""
+            SELECT pg_advisory_xact_lock(hashtextextended(url_key, 0))
+            FROM unnest(CAST(:keys AS text[])) AS target(url_key)
+            ORDER BY url_key
+        """),
+        {"keys": sorted(targets)},
+    )
+    # Restrict the query to distinct board/path pairs. Match query parameters in
+    # Python with the same tracking rules used to derive the new identity.
+    pairs = sorted(set(targets.values()))
+    rows = await session.stream(
+        text("""
+            SELECT p.company, p.url, p.dedup_key
+            FROM job_postings AS p
+            JOIN unnest(CAST(:boards AS text[]), CAST(:paths AS text[])) AS t(board, path)
+              ON p.company = t.board AND split_part(p.url, '?', 1) = t.path
+            WHERE p.source = 'ashby' AND p.source_job_id IS NULL
+        """),
+        {"boards": [board for board, _ in pairs], "paths": [path for _, path in pairs]},
+    )
+    known: dict[str, str | None] = {}
+    async for board, url, existing in rows:
+        key = ashby_url_key(board, url)
+        if key in targets:
+            known[key] = None if key in known else existing
+    return known
+
+
+async def upsert_posting(
+    session: AsyncSession,
+    posting: JobPosting,
+    *,
+    history: Mapping[str, str | None] | None = None,
+) -> JobPostingRow:
     """Insert a canonical posting or merge it into the existing row.
 
     The call goes through the fixed, SECURITY DEFINER ``upsert_job_posting``
@@ -153,10 +206,20 @@ async def upsert_posting(session: AsyncSession, posting: JobPosting) -> JobPosti
     attribution, keeps ``last_seen_at``/``collected_at`` monotonic, ignores stale
     observations, and refuses to erase grounded optional fields with a sparse
     newer payload. The dedup key is computed by :func:`domain.jobs.dedup_key` and
-    is unique, so a repeated ingest cannot create a copy.
+    is unique. An existing id-less Ashby row keeps its stored key and UUID
+    when the board and posting URL match unambiguously.
     """
 
-    posting_id: UUID = (await session.execute(UPSERT_SQL, _posting_values(posting))).scalar_one()
+    values = _posting_values(posting)
+    if posting.source == "ashby" and posting.source_job_id is None:
+        if history is None:
+            history = await ashby_history(session, [posting])
+        key = str(values["dedup_key"])
+        if key in history:
+            if history[key] is None:
+                raise AmbiguousAshbyPosting("multiple posting records for one Ashby link")
+            values["dedup_key"] = history[key]
+    posting_id: UUID = (await session.execute(UPSERT_SQL, values)).scalar_one()
     row = await session.get(JobPostingRow, posting_id)
     if row is None:
         raise RuntimeError("upserted job posting is not visible")

@@ -28,7 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import session_scope
 from app.settings_store import SettingsStore, WorkspacePreferences
 from app.tables.discovery import RunPostingRow
-from app.tables.jobs import JobPostingRow, link_duplicate, upsert_posting
+from app.tables.jobs import (
+    AmbiguousAshbyPosting,
+    JobPostingRow,
+    ashby_history,
+    link_duplicate,
+    upsert_posting,
+)
 from domain.dedup import SemanticMatcher, SemanticOutcome, cosine_similarity
 from domain.job_card import Observation, approved_original_url, listing_observations, public_link
 from domain.jobs import JobPosting, dedup_key, normalize_posting
@@ -252,6 +258,7 @@ class IngestService:
             nullcontext(transaction) if transaction is not None else session_scope(user_id=user_id)
         )
         async with scope as session:
+            history = await ashby_history(session, normalized)
             known_keys: set[str] = set()
             if transaction is not None and normalized:
                 known_keys = set(
@@ -263,16 +270,22 @@ class IngestService:
                         )
                     )
                 )
+                known_keys.update(k for k in history.values() if k is not None)
             for posting, vector, origin in zip(normalized, vectors, origins, strict=True):
                 original, lineage = origin
-                key = dedup_key(posting)
                 snapshots: list[Observation] = []
                 try:
                     snapshots = listing_observations(posting, from_adapter=True, lineage=lineage)
                 except (ValueError, OverflowError):
                     # A non-shareable reference must not drop the vacancy itself.
                     snapshots = []
-                row = await upsert_posting(session, posting)
+                try:
+                    row = await upsert_posting(session, posting, history=history)
+                except AmbiguousAshbyPosting:
+                    invalid += 1
+                    failures.append(IngestFailure(posting.source, "ambiguous posting history"))
+                    continue
+                key = row.dedup_key
                 if snapshots:
                     await session.execute(
                         text("""
