@@ -1,0 +1,8 @@
+{
+  "tag": "v0.5.0",
+  "digest": "sha256:e0baab9e70dcb2ab773a2b4b22f056331c2b04b0b7d26475a1cabba65dfa5805",
+  "installer_sha256": "9fd8e7be6089f4464db812e7ddd3d0fde90c4a1a492448d36091a36fa616b37e",
+  "previous_tag": "v0.4.0",
+  "previous_digest": "sha256:ad376e0efc43f627d24eaff4351e0f536fb2e9b1ed39d98c7899518560c76640",
+  "previous_installer_sha256": "9ca07e207c1a5395149f479349a0e9c351f1487ab0742bdd3fcaee4b1f049dc9"
+}
