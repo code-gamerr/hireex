@@ -57,7 +57,9 @@ function readyResponse(ready = true) {
 
 function installFetch() {
   const fetchMock = vi.fn<(url: unknown) => Promise<Response>>(
-    () => new Promise<Response>(() => undefined),
+    (url) => url === "/api/demo/status"
+      ? Promise.resolve(new Response("{}", { status: 404 }))
+      : new Promise<Response>(() => undefined),
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -168,7 +170,7 @@ describe("application shell", () => {
     const navigate = vi.fn();
     const { unmount } = renderShell({ navigate, user: owner });
 
-    expect(screen.getByTestId("pipeline-player")).toHaveAccessibleName(
+    expect(await screen.findByTestId("pipeline-player")).toHaveAccessibleName(
       "Discovery and matching controls",
     );
     const primary = screen.getByRole("navigation", { name: "Primary" });
@@ -574,7 +576,7 @@ describe("application shell", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(healthCallCount()).toBe(0);
     expect(screen.getByTestId("shell-health")).toHaveTextContent("Checking");
   });
 

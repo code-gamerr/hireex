@@ -24,7 +24,9 @@ import { shellCopy, scoreBatchLabel, scoringSummary } from "@/lib/shell-refineme
 import { StatsStrip, type Stat } from "@/components/stats-strip";
 import { formatNumber, localePath, t, type Locale } from "@/i18n";
 import { experienceCopy, guidedStepLabel, GUIDED_STEPS } from "@/lib/experience";
-import { useAccount } from "@/lib/account";
+import { useAccount, type AccountState } from "@/lib/account";
+import { useDemoMode } from "@/lib/use-demo-mode";
+import { demoCopyFor } from "@/lib/demo-copy";
 import { useExperience } from "@/lib/use-experience";
 import { API_BASE } from "@/lib/api-base";
 import { readProfileReadiness, type ProfileReadiness } from "@/lib/profile-readiness";
@@ -349,6 +351,40 @@ function failureDetail(error: unknown): string | null {
 export default function Home({ locale }: { locale: Locale }) {
   const router = useRouter();
   const account = useAccount();
+  const demoMode = useDemoMode();
+  const demoAuthenticated = demoMode === "demo" && account.user !== null;
+
+  useEffect(() => {
+    if (demoAuthenticated) router.replace(localePath(locale, "/jobs"));
+  }, [demoAuthenticated, locale, router]);
+
+  // Keep the onboarding/profile flow unmounted until ordinary mode is confirmed.
+  if (demoMode === "regular") return <RegularHome locale={locale} account={account} />;
+
+  return (
+    <AppShell
+      locale={locale}
+      user={account.user}
+      accountStatus={account.status}
+      demoLanding={demoMode === "demo" && account.status === "unavailable"}
+      showPipeline={false}
+      currentPath={localePath(locale, "/")}
+    >
+      <div className="today-workspace">
+        <h1 className="text-2xl font-semibold tracking-tight" id="today-heading">{t(locale, "home.title")}</h1>
+        <div role={demoMode === "unknown" ? "alert" : "status"} aria-busy={demoMode !== "unknown"}>
+          <p>{demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "home.loading")}</p>
+          {demoMode === "unknown" ? (
+            <Button onClick={() => window.location.reload()}>{t(locale, "home.retry")}</Button>
+          ) : null}
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
+function RegularHome({ locale, account }: { locale: Locale; account: AccountState }) {
+  const router = useRouter();
   const experience = useExperience();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [landing, setLanding] = useState<Landing>("loading");

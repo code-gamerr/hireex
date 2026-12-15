@@ -166,6 +166,7 @@ function installFetch(options: FetchOptions = {}) {
   const fixture = options.account ?? "owner";
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/api/demo/status")) return Promise.resolve(jsonResponse({}, 404));
     if (url.endsWith("/api/account")) {
       switch (fixture) {
         case "owner":
@@ -766,6 +767,7 @@ describe("today dashboard", () => {
     installFetch({
       jobs: (_call, input) => {
         const url = String(input);
+        if (url.endsWith("/api/demo/status")) return Promise.resolve(jsonResponse({}, 404));
         if (url.includes("sort=recent")) {
           return Promise.resolve(
             jsonResponse({

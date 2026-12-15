@@ -91,17 +91,17 @@ describe("synthetic demo entry", () => {
       await Promise.resolve();
     });
     expect(screen.queryByTestId("demo-entry")).not.toBeInTheDocument();
-    expect(urls(fetchMock)).not.toContain("/api/demo/status");
+    expect(urls(fetchMock).filter((url) => url === "/api/demo/status")).toHaveLength(1);
     expect(posts(fetchMock)).toBe(0);
   });
 
-  it("test_loading_account_does_not_probe_or_offer_demo", async () => {
+  it("test_loading_account_checks_mode_without_offering_demo", async () => {
     renderShell({ user: null, accountStatus: "loading" });
     await act(async () => {
       await Promise.resolve();
     });
     expect(screen.queryByTestId("demo-entry")).not.toBeInTheDocument();
-    expect(urls(fetchMock)).not.toContain("/api/demo/status");
+    expect(urls(fetchMock).filter((url) => url === "/api/demo/status")).toHaveLength(1);
     expect(posts(fetchMock)).toBe(0);
   });
 
@@ -187,7 +187,7 @@ describe("synthetic demo entry", () => {
     });
     expect(screen.queryByTestId("demo-entry")).not.toBeInTheDocument();
     expect(posts(fetchMock)).toBe(0);
-    expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/demo/status")).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/demo/status")).toHaveLength(2);
   });
 
   it("test_authenticated_member_never_sees_demo_entry", async () => {
@@ -197,7 +197,7 @@ describe("synthetic demo entry", () => {
       await Promise.resolve();
     });
     expect(screen.queryByTestId("demo-entry")).not.toBeInTheDocument();
-    expect(urls(fetchMock)).not.toContain("/api/demo/status");
+    expect(urls(fetchMock).filter((url) => url === "/api/demo/status")).toHaveLength(1);
     expect(posts(fetchMock)).toBe(0);
   });
 
@@ -243,7 +243,7 @@ describe("signed-out Today", () => {
     expect(posts(fetchMock)).toBe(1);
   });
 
-  it.each([[500, true], [401, false]] as const)(
+  it.each([[500, false], [401, false]] as const)(
     "keeps the retry on onboarding response %s when demo availability is %s",
     async (status, enabled) => {
       mockHome(status, enabled);

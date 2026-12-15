@@ -19,6 +19,8 @@ import wave3Copy from "@/messages/lanes/wave3.json";
 import { t, localePath, type Locale, type MessageKey, type MessageValues } from "@/i18n";
 import { API_BASE } from "@/lib/api-base";
 import { useAccount } from "@/lib/account";
+import { useDemoMode } from "@/lib/use-demo-mode";
+import { demoCopyFor } from "@/lib/demo-copy";
 import { ExperienceSwitch } from "@/components/experience-switch";
 import { experienceCopy } from "@/lib/experience";
 import { useExperience } from "@/lib/use-experience";
@@ -644,6 +646,30 @@ function errorMessageKey(code: string): MessageKey {
 }
 
 export default function Onboarding({ locale }: { locale: Locale }) {
+  const router = useRouter();
+  const demoMode = useDemoMode();
+
+  useEffect(() => {
+    if (demoMode === "demo") router.replace(localePath(locale, "/jobs"));
+  }, [demoMode, locale, router]);
+
+  // This boundary also prevents draft reads, autosaves and CV extraction effects.
+  if (demoMode === "regular") return <OnboardingFlow locale={locale} />;
+
+  return (
+    <main className="mx-auto grid max-w-2xl gap-4 p-6">
+      <div role={demoMode === "unknown" ? "alert" : "status"} aria-busy={demoMode !== "unknown"}>
+        <p>{demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "home.loading")}</p>
+        {demoMode === "unknown" ? (
+          <Button onClick={() => window.location.reload()}>{t(locale, "home.retry")}</Button>
+        ) : null}
+      </div>
+      <Link href={localePath(locale, "/jobs")}>{t(locale, "nav.jobs")}</Link>
+    </main>
+  );
+}
+
+function OnboardingFlow({ locale }: { locale: Locale }) {
   const router = useRouter();
   const account = useAccount();
   const experience = useExperience();

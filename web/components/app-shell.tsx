@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { shellCopy } from "@/lib/shell-refinement";
+import { useDemoMode } from "@/lib/use-demo-mode";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CommandPalette, type PaletteCommand } from "@/components/command-palette";
 import { PipelinePlayer } from "@/components/pipeline-player";
@@ -784,6 +785,7 @@ export function AppShell({
   const locale: Locale = localeFromPath(activePath);
 
   const experience = useExperience();
+  const demoMode = useDemoMode();
   // Signed-out visitors receive 401 from settings even when demo entry is available.
   const demoAvailable = useDemoAvailable(user === null && accountStatus === "unavailable");
   const items = useMemo(() => navigationFor(user), [user]);
@@ -1039,7 +1041,7 @@ export function AppShell({
             </Link>
           </div>
           <div className="shell-header-pipeline">
-            {showPipeline && <PipelinePlayer locale={locale} />}
+            {showPipeline && demoMode === "regular" && <PipelinePlayer locale={locale} />}
           </div>
           <div className="shell-header-actions">
             <HealthIndicator locale={locale} />

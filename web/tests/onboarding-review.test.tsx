@@ -108,6 +108,7 @@ function installFetch() {
   const commitBodies: Record<string, unknown>[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/api/demo/status")) return Promise.resolve(jsonResponse({}, 404));
     const method = init?.method ?? "GET";
     if (url.endsWith("/api/account")) {
       return Promise.resolve(jsonResponse({ role: "owner", id: "u1" }));
@@ -263,6 +264,7 @@ describe("stored-model CV consent", () => {
     const llmWrites: Record<string, unknown>[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/api/demo/status")) return Promise.resolve(jsonResponse({}, 404));
       const method = init?.method ?? "GET";
       if (url.endsWith("/api/account")) return jsonResponse({ role: "owner", id: "u1" });
       if (url.endsWith("/api/healthz")) return jsonResponse({ ok: true });
