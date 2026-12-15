@@ -49,7 +49,7 @@ details. [Use only the review tool](docs/job-review.md) to limit this connection
 With Docker running, this pulls the released image and starts Hireex at [localhost:8080](http://localhost:8080):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sipyourdrink-ltd/hireex/4e30bb00d1aed441989768e39554c3ba7092e73a/install.sh | HIREEX_VERSION=v0.5.2 HIREEX_IMAGE_DIGEST=sha256:43dd8514082b2695caf0503c2d2725e9c8fda156e025175738b9f113fe05a46c sh
+curl -fsSL https://raw.githubusercontent.com/sipyourdrink-ltd/hireex/19d682ce1eb4993cb404f7449b03da802d22673b/install.sh | HIREEX_VERSION=v0.5.3 HIREEX_IMAGE_DIGEST=sha256:06913c25fbe4de4bba6475011d903432616fda4479b38dc8f7deec49817d6f91 sh
 ```
 
 Prefer to build from source? See [Start with Docker](#start-with-docker).
