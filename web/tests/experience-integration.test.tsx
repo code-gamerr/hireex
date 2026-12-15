@@ -49,6 +49,7 @@ function installFetch(opts: ExpOptions = {}) {
   const putBodies: Record<string, unknown>[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/api/demo/status")) return Promise.resolve(jsonResponse({}, 404));
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (url.endsWith("/api/account")) return Promise.resolve(jsonResponse({ role: "owner", id: "u1", auth_mode: "local", created_at: "2026-12-01T00:00:00Z" }));

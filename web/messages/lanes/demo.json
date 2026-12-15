@@ -10,7 +10,8 @@
     "demo.jobs.unknown": "We couldn’t check whether you can edit jobs. Reload to try again.",
     "demo.links.home": "Back to home",
     "demo.links.install": "Install for free",
-    "demo.links.hint": "Run Hireex locally for free."
+    "demo.links.hint": "Run Hireex locally for free.",
+    "demo.mode.unknown": "We couldn’t check whether you can edit this workspace. Reload to try again."
   },
   "ru": {
     "demo.entry.title": "Попробовать синтетическое демо",
@@ -23,7 +24,8 @@
     "demo.jobs.unknown": "Не удалось проверить доступ к редактированию вакансий. Обновите страницу, чтобы повторить попытку.",
     "demo.links.home": "На главную",
     "demo.links.install": "Установить бесплатно",
-    "demo.links.hint": "Запустите Hireex у себя локально — бесплатно"
+    "demo.links.hint": "Запустите Hireex у себя локально — бесплатно",
+    "demo.mode.unknown": "Не удалось проверить, можно ли изменять данные. Перезагрузите страницу."
   },
   "he": {
     "demo.entry.title": "נסו את הדמו הסינתטי",
@@ -36,6 +38,7 @@
     "demo.jobs.unknown": "לא ניתן לבדוק אם אפשר לערוך משרות. רעננו את הדף כדי לנסות שוב.",
     "demo.links.home": "לעמוד הבית",
     "demo.links.install": "התקנה בחינם",
-    "demo.links.hint": "אפשר להריץ את Hireex במחשב שלכם בחינם."
+    "demo.links.hint": "אפשר להריץ את Hireex במחשב שלכם בחינם.",
+    "demo.mode.unknown": "לא הצלחנו לבדוק אם אפשר לערוך נתונים. טען מחדש את הדף."
   }
 }
