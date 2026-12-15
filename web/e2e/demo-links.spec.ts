@@ -58,8 +58,19 @@ for (const width of [1280, 390, 320]) {
     for (const [locale, back, setup, hint, menu] of locales) {
       for (const route of ["/onboarding", "/jobs"]) {
         test(`${locale} ${route}`, async ({ page, baseURL }) => {
-          const path = (locale === "en" ? "" : "/" + locale) + route;
+          const prefix = locale === "en" ? "" : "/" + locale;
+          const path = prefix + route;
+          const destination = demo + prefix + "/jobs";
           await openShell(page, baseURL!, path);
+          await expect(page).toHaveURL(destination);
+          const readOnly = {
+            en: "Read-only demo",
+            ru: "Демо только для просмотра",
+            he: "הדמו מיועד לצפייה בלבד",
+          }[locale];
+          await expect(page.getByText(readOnly, { exact: false })).toBeVisible();
+          await expect(page.locator('input[type="file"], textarea')).toHaveCount(0);
+          await expect(page.getByTestId("pipeline-player")).toHaveCount(0);
           const panel = touch ? page.getByRole("dialog") : page.getByTestId("app-rail");
           if (touch) await page.getByRole("button", { name: menu }).tap();
           const first = panel.getByRole("link", { name: back, exact: true });
@@ -96,7 +107,7 @@ for (const width of [1280, 390, 320]) {
             await expect(second).toBeFocused();
             await expect(tip).toBeVisible();
           }
-          expect(page.url()).toBe(demo + path);
+          await expect(page).toHaveURL(destination);
         });
       }
     }
