@@ -118,7 +118,7 @@ describe("read-only demo navigation", () => {
     expectNoEditing();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(path));
     expectNoEditing();
-    expect(screen.getByRole("link")).toHaveAttribute("href", path);
+    expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === path)).toBe(true);
   });
 
   it("keeps the explicit entry for signed-out demo visitors", async () => {

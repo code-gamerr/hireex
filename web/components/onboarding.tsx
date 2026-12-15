@@ -657,15 +657,18 @@ export default function Onboarding({ locale }: { locale: Locale }) {
   if (demoMode === "regular") return <OnboardingFlow locale={locale} />;
 
   return (
-    <main className="mx-auto grid max-w-2xl gap-4 p-6">
-      <div role={demoMode === "unknown" ? "alert" : "status"} aria-busy={demoMode !== "unknown"}>
-        <p>{demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "home.loading")}</p>
-        {demoMode === "unknown" ? (
-          <Button onClick={() => window.location.reload()}>{t(locale, "home.retry")}</Button>
-        ) : null}
-      </div>
-      <Link href={localePath(locale, "/jobs")}>{t(locale, "nav.jobs")}</Link>
-    </main>
+    <AppShell locale={locale} user={null} accountStatus="loading" showPipeline={false} currentPath={localePath(locale, "/onboarding")}>
+      <section className="mx-auto grid max-w-2xl gap-4 p-6">
+        <h1>{t(locale, "onboarding.title")}</h1>
+        <div role={demoMode === "unknown" ? "alert" : "status"} aria-busy={demoMode !== "unknown"}>
+          <p>{demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "onboarding.loading")}</p>
+          {demoMode === "unknown" ? (
+            <Button onClick={() => window.location.reload()}>{t(locale, "home.retry")}</Button>
+          ) : null}
+        </div>
+        <Link href={localePath(locale, "/jobs")}>{t(locale, "nav.jobs")}</Link>
+      </section>
+    </AppShell>
   );
 }
 

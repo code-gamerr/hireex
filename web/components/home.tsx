@@ -353,6 +353,11 @@ export default function Home({ locale }: { locale: Locale }) {
   const account = useAccount();
   const demoMode = useDemoMode();
   const demoAuthenticated = demoMode === "demo" && account.user !== null;
+  const demoSignedOut = demoMode === "demo" && account.status === "unavailable";
+  const showRetry = demoMode === "unknown" || demoSignedOut;
+  const fallbackMessage = demoSignedOut
+    ? demoCopyFor(locale, "demo.entry.error")
+    : demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "home.loading");
 
   useEffect(() => {
     if (demoAuthenticated) router.replace(localePath(locale, "/jobs"));
@@ -366,15 +371,15 @@ export default function Home({ locale }: { locale: Locale }) {
       locale={locale}
       user={account.user}
       accountStatus={account.status}
-      demoLanding={demoMode === "demo" && account.status === "unavailable"}
+      demoLanding={demoSignedOut}
       showPipeline={false}
       currentPath={localePath(locale, "/")}
     >
       <div className="today-workspace">
         <h1 className="text-2xl font-semibold tracking-tight" id="today-heading">{t(locale, "home.title")}</h1>
-        <div role={demoMode === "unknown" ? "alert" : "status"} aria-busy={demoMode !== "unknown"}>
-          <p>{demoMode === "unknown" ? demoCopyFor(locale, "demo.mode.unknown") : t(locale, "home.loading")}</p>
-          {demoMode === "unknown" ? (
+        <div role={showRetry ? "alert" : "status"} aria-busy={!showRetry}>
+          <p>{fallbackMessage}</p>
+          {showRetry ? (
             <Button onClick={() => window.location.reload()}>{t(locale, "home.retry")}</Button>
           ) : null}
         </div>

@@ -156,7 +156,7 @@ function installFetch(
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith("/demo/status")) return options.demoStatus ?? json({}, 404);
+    if (url.endsWith("/demo/status")) return (await (options.demoStatus ?? json({}, 404))).clone();
     if (url.endsWith("/evidence")) return json({ profile_version: 2, requirements: [requirement], links: [evidence] });
     if (url.endsWith("/settings/profile")) return options.profile ? options.profile() : json({ version: 1, profile: { headline: "Synthetic engineer" } });
     if (url.endsWith("/settings") && options.experienceMode) {
