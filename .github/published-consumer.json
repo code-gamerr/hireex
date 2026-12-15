@@ -1,8 +1,8 @@
 {
-  "tag": "v0.5.2",
-  "digest": "sha256:43dd8514082b2695caf0503c2d2725e9c8fda156e025175738b9f113fe05a46c",
-  "installer_sha256": "20bcf9c10ab57df33d9145b1ac6831d35d7e31f0ad0a66cd3d13be17c63d0c7c",
-  "previous_tag": "v0.5.1",
-  "previous_digest": "sha256:15d6b3be306f2ca96c76d03b1593773a11f3e0f9b24b6478a32a8ac0e27c79e7",
-  "previous_installer_sha256": "f6d2c24bdf5930c3f072bd8f5a9af7103ce151d084e1fd6bf42f9e04d08587bf"
+  "tag": "v0.5.3",
+  "digest": "sha256:06913c25fbe4de4bba6475011d903432616fda4479b38dc8f7deec49817d6f91",
+  "installer_sha256": "ee8159eaa29429460776af784e84c522ddae77bf85374ff73c82a84428138f76",
+  "previous_tag": "v0.5.2",
+  "previous_digest": "sha256:43dd8514082b2695caf0503c2d2725e9c8fda156e025175738b9f113fe05a46c",
+  "previous_installer_sha256": "20bcf9c10ab57df33d9145b1ac6831d35d7e31f0ad0a66cd3d13be17c63d0c7c"
 }
